@@ -149,6 +149,250 @@ export async function deleteThread(threadId) {
  * @param {Object} callbacks - 回调函数对象
  * @param {string} streamMode - 流模式（此场景下忽略，使用普通 API）
  */
+// ============== Guga Content OS API ==============
+
+export async function startGugaWorkflow(topicDirection) {
+  const res = await api.post('/guga-workflow/start', {
+    topic_direction: topicDirection
+  })
+  return res.data
+}
+
+export async function startRealGugaArticle(topicDirection, confirmCost = true) {
+  const res = await api.post('/guga-workflow/start-real-article', {
+    topic_direction: topicDirection,
+    confirm_cost: confirmCost
+  }, { timeout: 360000 })
+  return res.data
+}
+
+export async function startRealGugaContentPackage(topicDirection, options = {}) {
+  const res = await api.post('/guga-workflow/start-real-content-package', {
+    topic_direction: topicDirection,
+    confirm_cost: options.confirmCost ?? true,
+    targets: options.targets || ['xiaohongshu', 'wechat', 'douyin', 'x-twitter'],
+    generate_cover: options.generateCover ?? true
+  }, { timeout: 900000 })
+  return res.data
+}
+
+export async function buildGugaAgentBrief(topicDirection, confirmCost = false) {
+  const res = await api.post('/guga-workflow/agent/brief', {
+    topic_direction: topicDirection,
+    confirm_cost: confirmCost
+  }, { timeout: 180000 })
+  return res.data
+}
+
+export async function reviseGugaArtifactWithAgent(ref, feedback, options = {}) {
+  const res = await api.post('/guga-workflow/artifact/revise', {
+    ref,
+    feedback,
+    platform: options.platform || 'article',
+    confirm_cost: options.confirmCost ?? true,
+    version_label: options.versionLabel || '用户反馈修订版',
+    expected_version: options.expectedVersion || null
+  }, { timeout: 360000 })
+  return res.data
+}
+
+export async function reviseGugaCoverWithAgent(visualPlanRef, platform, feedback, options = {}) {
+  const res = await api.post('/guga-workflow/cover/revise', {
+    visual_plan_ref: visualPlanRef,
+    platform,
+    feedback,
+    regenerate_image: Boolean(options.regenerateImage),
+    confirm_cost: options.confirmCost ?? Boolean(options.regenerateImage),
+    version_label: options.versionLabel || '封面反馈修订版'
+  }, { timeout: 360000 })
+  return res.data
+}
+
+export async function listGugaWorkflows() {
+  const res = await api.get('/guga-workflow/list')
+  return res.data
+}
+
+export async function updateGugaWorkflowMetadata(threadId, payload = {}) {
+  const res = await api.put(`/guga-workflow/task/${encodeURIComponent(threadId)}/metadata`, payload)
+  return res.data
+}
+
+export async function duplicateGugaWorkflow(threadId, title = '') {
+  const res = await api.post(`/guga-workflow/task/${encodeURIComponent(threadId)}/duplicate`, { title })
+  return res.data
+}
+
+export async function deleteGugaWorkflow(threadId) {
+  const res = await api.delete(`/guga-workflow/task/${encodeURIComponent(threadId)}`)
+  return res.data
+}
+
+export async function exportGugaWorkflow(threadId) {
+  const res = await api.post(`/guga-workflow/task/${encodeURIComponent(threadId)}/export`)
+  return res.data
+}
+
+export async function getGugaTaskLibraryStatus() {
+  const res = await api.get('/guga-workflow/task-library/status')
+  return res.data
+}
+
+export async function backupGugaTaskLibrary() {
+  const res = await api.post('/guga-workflow/task-library/backup')
+  return res.data
+}
+
+export async function seedGugaDemoWorkflow(forceNew = true) {
+  const res = await api.post('/guga-workflow/demo/seed', {
+    force_new: forceNew
+  })
+  return res.data
+}
+
+export async function getLatestGugaDemoWorkflow() {
+  const res = await api.get('/guga-workflow/demo/latest')
+  return res.data
+}
+
+export async function getGugaProviderStatus() {
+  const res = await api.get('/guga-workflow/providers/status')
+  return res.data
+}
+
+export async function runGugaProviderSmokeTest(provider, confirmCost = false) {
+  const res = await api.post('/guga-workflow/providers/smoke-test', {
+    provider,
+    confirm_cost: confirmCost
+  })
+  return res.data
+}
+
+export async function listGugaProviderSmokeTests(limit = 10) {
+  const res = await api.get('/guga-workflow/providers/smoke-tests', {
+    params: { limit }
+  })
+  return res.data
+}
+
+export async function getGugaWorkflowState(threadId) {
+  const res = await api.get(`/guga-workflow/state/${threadId}`)
+  return res.data
+}
+
+export async function resumeGugaWorkflow(threadId, action, data = {}) {
+  const res = await api.post(`/guga-workflow/resume/${threadId}`, {
+    action,
+    data
+  })
+  return res.data
+}
+
+export async function getGugaArtifact(ref) {
+  const res = await api.get('/guga-workflow/artifact', {
+    params: { ref }
+  })
+  return res.data
+}
+
+export async function saveGugaArtifact(ref, rawText, expectedVersion = null, reason = '', versionLabel = '') {
+  const res = await api.put('/guga-workflow/artifact', {
+    ref,
+    raw_text: rawText,
+    expected_version: expectedVersion,
+    reason,
+    version_label: versionLabel
+  })
+  return res.data
+}
+
+export async function rebuildGugaPackage(threadId, reason = '', versionLabel = '发布前版本') {
+  const res = await api.post(`/guga-workflow/rebuild-package/${threadId}`, {
+    reason,
+    version_label: versionLabel
+  })
+  return res.data
+}
+
+export async function getGugaArtifactHistory(ref) {
+  const res = await api.get('/guga-workflow/artifact/history', {
+    params: { ref }
+  })
+  return res.data
+}
+
+export async function getGugaArtifactHistoryVersion(ref, version) {
+  const res = await api.get(`/guga-workflow/artifact/history/${version}`, {
+    params: { ref }
+  })
+  return res.data
+}
+
+export async function getGugaArtifactDiff(ref, version) {
+  const res = await api.get('/guga-workflow/artifact/diff', {
+    params: { ref, version }
+  })
+  return res.data
+}
+
+export async function getGugaArtifactAudit(ref, limit = 100) {
+  const res = await api.get('/guga-workflow/artifact/audit', {
+    params: { ref, limit }
+  })
+  return res.data
+}
+
+export async function getGugaArtifactClaims(ref) {
+  const res = await api.get('/guga-workflow/artifact/claims', {
+    params: { ref }
+  })
+  return res.data
+}
+
+export async function saveGugaClaimReview(ref, claimId, reviewStatus, reviewNote = '', removedReason = '', expectedVersion = null, threadId = '') {
+  const res = await api.put('/guga-workflow/artifact/claim-review', {
+    ref,
+    claim_id: claimId,
+    review_status: reviewStatus,
+    review_note: reviewNote,
+    removed_reason: removedReason,
+    expected_version: expectedVersion,
+    thread_id: threadId
+  })
+  return res.data
+}
+
+export async function getGugaArtifactVersionDiff(ref, beforeVersion, afterVersion) {
+  const res = await api.get('/guga-workflow/artifact/diff-versions', {
+    params: {
+      ref,
+      before_version: beforeVersion,
+      after_version: afterVersion
+    }
+  })
+  return res.data
+}
+
+export async function labelGugaArtifactVersion(ref, version, label, note = '') {
+  const res = await api.put('/guga-workflow/artifact/version-label', {
+    ref,
+    version,
+    label,
+    note
+  })
+  return res.data
+}
+
+export async function rollbackGugaArtifact(ref, version, reason = '', versionLabel = '回滚版本') {
+  const res = await api.post('/guga-workflow/artifact/rollback', {
+    ref,
+    version,
+    reason,
+    version_label: versionLabel
+  })
+  return res.data
+}
+
 export async function streamStartWorkflow(topicDirection, callbacks, streamMode = 'updates') {
   try {
     // 先生成一个临时 thread_id 用于初始化回调

@@ -23,6 +23,7 @@ from app.core.logger import setup_logging, app_logger
 from app.core.middleware import RequestLoggingMiddleware
 from app.graph.utils import setup_checkpointer, close_checkpointer
 from app.api.v1.workflow import router as workflow_router
+from app.api.v1.guga_workflow import router as guga_workflow_router
 from app.api.v1.image import router as image_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.poster import router as poster_router
@@ -62,28 +63,41 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     # 启动时执行
     app_logger.info(f"Starting {settings.app_name}...")
+    database_ready = False
     
     try:
         # 初始化 SQLAlchemy 数据库
         app_logger.info("Initializing database connection...")
-        await init_db()
-        app_logger.db_connected(database_url=settings.database_url.split("@")[-1])  # 不记录密码
+        try:
+            await init_db()
+            database_ready = True
+            app.state.database_available = True
+            app_logger.db_connected(database_url=settings.database_url.split("@")[-1])  # 不记录密码
+        except Exception as e:
+            if not (settings.debug and settings.allow_debug_start_without_database):
+                raise
+            app.state.database_available = False
+            app_logger.warning(f"Database unavailable; continuing in debug mode: {e}")
+            print(f"[DB] Database unavailable; continuing in debug mode: {e}")
         
         # 初始化系统模板 Seed 数据
-        app_logger.info("Checking system templates seed data...")
-        try:
-            from scripts.seed_templates import seed_system_templates
-            from app.core.db import async_session_factory
-            async with async_session_factory() as seed_session:
-                inserted = await seed_system_templates(seed_session)
-                await seed_session.commit()
-                if inserted > 0:
-                    app_logger.info(f"Seeded {inserted} system templates")
-                    print(f"[Seed] Inserted {inserted} system templates")
-                else:
-                    app_logger.info("System templates already exist, skipping seed")
-        except Exception as e:
-            app_logger.warning(f"System template seed failed (non-critical): {e}")
+        if database_ready:
+            app_logger.info("Checking system templates seed data...")
+            try:
+                from scripts.seed_templates import seed_system_templates
+                from app.core.db import async_session_factory
+                async with async_session_factory() as seed_session:
+                    inserted = await seed_system_templates(seed_session)
+                    await seed_session.commit()
+                    if inserted > 0:
+                        app_logger.info(f"Seeded {inserted} system templates")
+                        print(f"[Seed] Inserted {inserted} system templates")
+                    else:
+                        app_logger.info("System templates already exist, skipping seed")
+            except Exception as e:
+                app_logger.warning(f"System template seed failed (non-critical): {e}")
+        else:
+            app_logger.info("Skipping system template seed because database is unavailable")
 
         # 初始化 LangGraph Checkpointer
         app_logger.info("Initializing LangGraph Checkpointer...")
@@ -162,6 +176,7 @@ app.add_middleware(
 # 注册路由
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(workflow_router, prefix="/api/v1")
+app.include_router(guga_workflow_router, prefix="/api/v1")
 app.include_router(image_router, prefix="/api/v1")
 app.include_router(poster_router, prefix="/api/v1")
 app.include_router(batch_router, prefix="/api/v1")

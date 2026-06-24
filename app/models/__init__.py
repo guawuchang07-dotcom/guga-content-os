@@ -6,6 +6,7 @@ from app.models.poster import PosterGeneration, PosterTemplate, StyleTag
 from app.models.batch_task import BatchTask, BatchTaskItem
 from app.models.platform_variant import PlatformVariant
 from app.models.calendar import CalendarPlan, CalendarEvent
+from app.models.brand import BrandKit
 from app.models.image_model import ImageModelConfig
 from app.models.prompt import PromptSnippet
 
@@ -19,6 +20,7 @@ __all__ = [
     "PlatformVariant",
     "CalendarPlan",
     "CalendarEvent",
+    "BrandKit",
     "ImageModelConfig",
     "PromptSnippet",
 ]

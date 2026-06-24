@@ -105,6 +105,8 @@ Desktop.ini
 .agents/
 _agent/
 _agents/
+.codex/
+.codex-run/
 .gemini/
 .cursor/
 .cursorrules
@@ -114,6 +116,8 @@ _agents/
 # ===================
 static/images/posters/
 static/images/generated/
+static/images/guga/
+static/guga_artifacts/
 static/downloads/
 static/audio/
 static/videos/

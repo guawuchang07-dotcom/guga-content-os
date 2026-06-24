@@ -17,8 +17,20 @@ const TemplateCenterPage = () => import('./TemplateCenterPage.vue')
 const ProfilePage = () => import('./ProfilePage.vue')
 const PlatformPage = () => import('./PlatformPage.vue')
 const PromptLibraryPage = () => import('./PromptLibraryPage.vue')
+const GugaOsPreview = () => import('./GugaOsPreview.vue')
+const ContentOpsStudio = () => import('./ContentOpsStudio.vue')
 
 const routes = [
+  {
+    path: '/guga-os-preview',
+    name: 'content_ops_studio',
+    component: ContentOpsStudio
+  },
+  {
+    path: '/guga-os-technical',
+    name: 'guga_os_preview',
+    component: GugaOsPreview
+  },
   {
     path: '/',
     component: MainApp,

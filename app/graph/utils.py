@@ -7,18 +7,28 @@ LangGraph 1.0+ 语法
 使用 PostgreSQL 模式：使用 AsyncPostgresSaver，数据持久化到数据库
 """
 import psycopg
-from typing import Union
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
 from psycopg_pool import AsyncConnectionPool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.core.config import settings
 
 # 全局 Checkpointer 实例
-_checkpointer: Union[AsyncPostgresSaver, None] = None
+_checkpointer: BaseCheckpointSaver | None = None
 # 全局连接池实例
 _connection_pool: AsyncConnectionPool | None = None
+
+
+def _setup_memory_checkpointer(reason: str) -> BaseCheckpointSaver:
+    global _checkpointer, _connection_pool
+
+    if _connection_pool is not None:
+        _connection_pool = None
+    _checkpointer = MemorySaver()
+    print(f"[Checkpointer] Using in-memory checkpointer: {reason}")
+    return _checkpointer
 
 
 async def setup_checkpointer() -> BaseCheckpointSaver:
@@ -34,38 +44,52 @@ async def setup_checkpointer() -> BaseCheckpointSaver:
     
     if _checkpointer is not None:
         return _checkpointer
+
+    if settings.langgraph_checkpointer_mode == "memory":
+        return _setup_memory_checkpointer("LANGGRAPH_CHECKPOINTER_MODE=memory")
     
     # 使用 PostgreSQL Checkpointer (数据持久化)
     print(f"[Checkpointer] Connecting to PostgreSQL: {settings.postgres_uri.split('@')[-1]}")
-    
-    # 首先使用 autocommit 模式的连接来执行 setup()
-    # 因为 CREATE INDEX CONCURRENTLY 不能在事务块中运行
-    async with await psycopg.AsyncConnection.connect(
-        settings.postgres_uri,
-        autocommit=True
-    ) as setup_conn:
-        # 创建临时 checkpointer 用于 setup
-        temp_checkpointer = AsyncPostgresSaver(setup_conn)
-        await temp_checkpointer.setup()
-        print("[OK] Checkpointer tables created/verified")
-    
-    # 创建异步连接池用于正常操作
-    _connection_pool = AsyncConnectionPool(
-        conninfo=settings.postgres_uri,
-        min_size=1,
-        max_size=10,
-        open=False,  # 稍后手动打开
-    )
-    
-    # 打开连接池
-    await _connection_pool.open()
-    
-    # 创建 PostgreSQL Checkpointer
-    _checkpointer = AsyncPostgresSaver(_connection_pool)
-    
-    print("[OK] PostgreSQL Checkpointer initialized - data will persist")
-    
-    return _checkpointer
+
+    try:
+        # 首先使用 autocommit 模式的连接来执行 setup()
+        # 因为 CREATE INDEX CONCURRENTLY 不能在事务块中运行
+        async with await psycopg.AsyncConnection.connect(
+            settings.postgres_uri,
+            autocommit=True
+        ) as setup_conn:
+            # 创建临时 checkpointer 用于 setup
+            temp_checkpointer = AsyncPostgresSaver(setup_conn)
+            await temp_checkpointer.setup()
+            print("[OK] Checkpointer tables created/verified")
+
+        # 创建异步连接池用于正常操作
+        _connection_pool = AsyncConnectionPool(
+            conninfo=settings.postgres_uri,
+            min_size=1,
+            max_size=10,
+            open=False,  # 稍后手动打开
+        )
+
+        # 打开连接池
+        await _connection_pool.open()
+
+        # 创建 PostgreSQL Checkpointer
+        _checkpointer = AsyncPostgresSaver(_connection_pool)
+
+        print("[OK] PostgreSQL Checkpointer initialized - data will persist")
+
+        return _checkpointer
+    except Exception as exc:
+        if (
+            settings.langgraph_checkpointer_mode == "postgres"
+            or not (settings.debug and settings.allow_debug_start_without_database)
+        ):
+            raise
+        if _connection_pool is not None:
+            await _connection_pool.close()
+            _connection_pool = None
+        return _setup_memory_checkpointer(f"PostgreSQL unavailable ({exc})")
 
 
 async def get_checkpointer() -> BaseCheckpointSaver:

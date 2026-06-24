@@ -76,12 +76,18 @@ class CalendarPlannerService:
     """AI 智能排期引擎"""
 
     def __init__(self):
-        self.llm = ChatOpenAI(
-            api_key=os.getenv("LLM_API_KEY", ""),
-            base_url=os.getenv("LLM_BASE_URL", ""),
-            model=os.getenv("LLM_MODEL_FAST", "doubao-seed-1-6-flash-250828"),
-            temperature=0.8,  # 创意内容稍高温度
-        )
+        self.llm = None
+        api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
+        if api_key:
+            kwargs = {
+                "api_key": api_key,
+                "model": os.getenv("LLM_MODEL_FAST", "doubao-seed-1-6-flash-250828"),
+                "temperature": 0.8,  # 创意内容稍高温度
+            }
+            base_url = os.getenv("LLM_BASE_URL")
+            if base_url:
+                kwargs["base_url"] = base_url
+            self.llm = ChatOpenAI(**kwargs)
 
     async def generate_monthly_plan(
         self,
@@ -104,6 +110,9 @@ class CalendarPlannerService:
         Returns:
             包含 plan 元数据和 events 列表的字典
         """
+        if self.llm is None:
+            raise RuntimeError("Calendar planner LLM is not configured. Set LLM_API_KEY or OPENAI_API_KEY.")
+
         year_month = f"{year}-{month:02d}"
 
         # 1. 获取该月热点信息

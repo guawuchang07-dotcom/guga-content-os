@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     
     # PostgreSQL 连接配置 (psycopg3 / LangGraph Checkpointer)
     postgres_uri: str = "postgresql://postgres:password@localhost:5432/aicontent"
+
+    # Local development fallback. Production should set DEBUG=false so database
+    # and checkpointer startup failures stay fatal.
+    allow_debug_start_without_database: bool = True
+    langgraph_checkpointer_mode: Literal["auto", "postgres", "memory"] = "auto"
+    guga_debug_auth_enabled: bool = True
     
     # ============== 日志配置 ==============
     # 日志级别: DEBUG, INFO, WARNING, ERROR
@@ -53,6 +59,24 @@ class Settings(BaseSettings):
     sales_api_token: str = ""
     sales_api_timeout: float = 30.0
     sales_uploaded_by: str = "graph_xiaohongshu"
+
+    # ============== 咕嘎 AI 实验室迁移配置 ==============
+    # 账号规则文件目录。默认读取旧项目的规则包，不把业务规则硬编码到新项目。
+    guga_account_dir: str = r"D:\guga-ai-lab\account"
+    # 新项目内的任务产物根目录，后续用于 research bundle、草稿、视觉计划和发布包。
+    guga_artifact_root: str = "static/guga_artifacts"
+
+    # Claude/Sonnet 写稿接口，OpenAI-compatible /v1/chat/completions。
+    guga_claude_base_url: str = ""
+    guga_claude_model: str = "claude-sonnet-4-6"
+    guga_claude_api_key: str = ""
+
+    # GPT Image 2 / LCONAI 图片接口，OpenAI Images-compatible。
+    lconai_base_url: str = "https://s.lconai.com/v1"
+    lconai_api_key: str = ""
+    guga_image_model: str = "gpt-image-2"
+    # 普通 Guga workflow 默认不自动调用真实 provider；真实连通性优先走手动 smoke test。
+    guga_workflow_real_provider_enabled: bool = False
 
     # ============== 管理员配置 ==============
     # 逗号分隔用户名；另外系统会把最早创建的用户视为管理员，便于老项目无角色字段时使用。
