@@ -4,8 +4,8 @@
       <div class="topbar-brand">
         <div class="brand-mark" aria-hidden="true">AI</div>
         <div>
-          <h1>AI 自媒体运营工作台</h1>
-          <p>输入素材，生成多平台内容包和本地发布包</p>
+          <h1>{{ topbarTitle }}</h1>
+          <p>{{ topbarSubtitle }}</p>
         </div>
       </div>
       <nav class="topbar-nav" aria-label="工作台区域">
@@ -18,12 +18,25 @@
         </button>
         <button
           type="button"
+          :class="{ active: leftPanelMode === 'knowledge' }"
+          @click="showKnowledgePanel"
+        >
+          私有资料库
+        </button>
+        <button
+          type="button"
+          :class="{ active: leftPanelMode === 'agentSettings' }"
+          @click="showAgentSettingsPanel"
+        >
+          Agent 设置
+        </button>
+        <button
+          type="button"
           :class="{ active: leftPanelMode === 'library' }"
           @click="showTaskLibraryPanel"
         >
           历史记录
         </button>
-        <a href="/guga-os-technical" target="_blank" rel="noreferrer">技术台</a>
       </nav>
       <div class="topbar-actions">
         <button type="button" class="ghost-button small" :disabled="isBusy" @click="loadDemoCase">
@@ -45,7 +58,1361 @@
       <p>{{ apiError }}</p>
     </section>
 
-    <section class="studio-grid" aria-label="AI 自媒体运营工作台">
+    <section v-if="leftPanelMode === 'agentSettings'" class="agent-settings-workspace" aria-label="Agent 设置工作区">
+      <header class="workspace-page-header agent-settings-workspace-hero">
+        <div class="workspace-title-block">
+          <span class="workspace-kicker">Agent 设置</span>
+          <h2>配置 AI 员工规则</h2>
+          <p>选择业务角色，编辑文案和封面提示词。</p>
+        </div>
+        <div class="workspace-header-actions agent-settings-status-strip" aria-label="当前设置状态">
+          <button type="button" class="ghost-button small" :disabled="agentSettingsLoading" @click="loadAgentSettings">
+            {{ agentSettingsLoading ? '读取中' : '刷新设置' }}
+          </button>
+          <button type="button" class="ghost-button small" :disabled="agentSettingsBusy" @click="loadAgentPresets">
+            {{ agentPresetLoading ? '读取中' : '刷新方案' }}
+          </button>
+        </div>
+      </header>
+
+      <p v-if="agentSettingsError" class="knowledge-error agent-settings-alert" role="alert">
+        <span class="knowledge-error-icon">⚠</span>{{ agentSettingsError }}
+      </p>
+      <p v-if="agentSettingsStatus" class="knowledge-import-status success agent-settings-alert" role="status">{{ agentSettingsStatus }}</p>
+
+      <div class="agent-settings-layout">
+        <aside class="agent-settings-agent-list" aria-label="业务角色列表">
+          <div class="agent-settings-list-head">
+            <span>选择业务角色</span>
+            <strong>角色方案</strong>
+          </div>
+          <div class="agent-settings-list-note">
+            <p>切换只替换当前 Agent 设置，不会删除资料库和历史记录。</p>
+          </div>
+          <div class="agent-settings-preset-box">
+            <button
+              v-for="preset in agentPresetList"
+              :key="preset.preset_id"
+              type="button"
+              class="agent-settings-preset-item"
+              :class="{ active: agentSettingsForm.preset_id === preset.preset_id }"
+              :disabled="agentSettingsBusy"
+              @click="applyAgentPreset(preset)"
+            >
+              <span>
+                <strong>{{ preset.preset_name || preset.name }}</strong>
+                <em v-if="agentPresetApplying === preset.preset_id">切换中</em>
+                <em v-else-if="agentSettingsForm.preset_id === preset.preset_id">当前方案</em>
+              </span>
+              <small>{{ agentPresetShortLabel(preset) }}</small>
+            </button>
+            <button type="button" class="ghost-button small" :disabled="agentSettingsBusy" @click="loadAgentPresets">
+              {{ agentPresetLoading ? '读取中' : '刷新方案' }}
+            </button>
+          </div>
+        </aside>
+
+        <section class="agent-settings-form-shell" aria-label="Agent 设置表单">
+          <div class="agent-settings-form-head">
+            <div>
+              <span>配置表单</span>
+              <strong>内容运营 Agent</strong>
+              <p>填写客户业务、角色设定、输出规范和资料引用方式。</p>
+            </div>
+            <button type="button" class="ghost-button small" :disabled="agentSettingsLoading" @click="loadAgentSettings">
+              {{ agentSettingsLoading ? '读取中' : '刷新设置' }}
+            </button>
+          </div>
+
+          <div class="agent-settings-grid">
+            <section class="agent-settings-card wide prompt-total-card">
+              <div class="agent-settings-card-head">
+                <span>文案总提示词</span>
+                <small>主稿和平台短文都会优先遵守这段提示词</small>
+              </div>
+              <textarea
+                v-model="agentSettingsForm.text_prompt"
+                rows="14"
+                :disabled="agentSettingsBusy"
+                placeholder="角色设定：&#10;你是一名...&#10;&#10;输出规范：&#10;先给观点，再展开方法。&#10;&#10;禁用表达：&#10;不要使用夸张承诺。"
+              ></textarea>
+            </section>
+
+            <section class="agent-settings-card wide prompt-total-card">
+              <div class="agent-settings-card-head">
+                <span>封面总提示词</span>
+                <small>封面和生图提示词会优先遵守这段提示词</small>
+              </div>
+              <textarea
+                v-model="agentSettingsForm.cover_prompt"
+                rows="14"
+                :disabled="agentSettingsBusy"
+                placeholder="封面生成原则：&#10;请先完整阅读文章或原始素材。&#10;&#10;标题规则：&#10;封面标题建议 6-12 个字。&#10;&#10;禁止出现：&#10;不要为了套模板强行出现不适合文章的元素。"
+              ></textarea>
+            </section>
+
+            <section class="agent-settings-card">
+              <div class="agent-settings-card-head">
+                <span>基础信息</span>
+                <small>面向客户业务场景</small>
+              </div>
+              <label>Agent 名称
+                <input v-model.trim="agentSettingsForm.name" type="text" :disabled="agentSettingsBusy" />
+              </label>
+              <label>Agent 类型 / 场景
+                <select v-model="agentSettingsForm.agent_type" :disabled="agentSettingsBusy">
+                  <option value="content_ops">内容运营</option>
+                  <option value="customer_service">客服回复</option>
+                  <option value="sales_script">销售话术</option>
+                  <option value="product_image_prompt">商品图 Prompt</option>
+                  <option value="short_video_script">短视频脚本</option>
+                  <option value="custom">自定义</option>
+                </select>
+              </label>
+              <label>行业 / 业务类型
+                <select v-model="agentSettingsForm.industry" :disabled="agentSettingsBusy">
+                  <option v-if="agentSettingsCustomIndustryOption" :value="agentSettingsCustomIndustryOption">
+                    {{ agentSettingsCustomIndustryOption }}
+                  </option>
+                  <option value="自定义">自定义</option>
+                  <option value="服装">服装</option>
+                  <option value="美妆">美妆</option>
+                  <option value="本地生活">本地生活</option>
+                  <option value="教育">教育</option>
+                  <option value="数字人">数字人</option>
+                  <option value="AI 自媒体">AI 自媒体</option>
+                </select>
+              </label>
+            </section>
+
+            <section class="agent-settings-card wide">
+              <div class="agent-settings-card-head">
+                <span>角色设定</span>
+                <small>告诉 AI 员工它应该以什么身份工作</small>
+              </div>
+              <textarea
+                v-model="agentSettingsForm.role_prompt"
+                rows="5"
+                :disabled="agentSettingsBusy"
+                placeholder="你是一个专业内容运营助手，会基于企业资料生成符合业务场景的内容。"
+              ></textarea>
+            </section>
+
+            <section class="agent-settings-card">
+              <div class="agent-settings-card-head">
+                <span>语气风格</span>
+                <small>逗号或换行分隔</small>
+              </div>
+              <input
+                v-model="agentSettingsForm.style_tagsText"
+                type="text"
+                :disabled="agentSettingsBusy"
+                placeholder="专业, 口语化, 高端感, 克制"
+              />
+              <div class="agent-settings-chip-row">
+                <button v-for="tag in agentStyleQuickTags" :key="tag" type="button" class="ghost-button tiny" @click="appendAgentStyleTag(tag)">
+                  + {{ tag }}
+                </button>
+              </div>
+            </section>
+
+            <section class="agent-settings-card">
+              <div class="agent-settings-card-head">
+                <span>输出格式</span>
+                <small>定义交付结构</small>
+              </div>
+              <select v-model="agentSettingsForm.output_format" :disabled="agentSettingsBusy">
+                <option value="标题 + 正文 + 标签">标题 + 正文 + 标签</option>
+                <option value="问答格式">问答格式</option>
+                <option value="分镜脚本">分镜脚本</option>
+                <option value="表格">表格</option>
+                <option value="自定义">自定义</option>
+              </select>
+            </section>
+
+            <section class="agent-settings-card wide">
+              <div class="agent-settings-card-head">
+                <span>输出规范</span>
+                <small>一行一条规则</small>
+              </div>
+              <textarea
+                v-model="agentSettingsForm.output_rulesText"
+                rows="6"
+                :disabled="agentSettingsBusy"
+                placeholder="标题要短&#10;正文必须包含真实使用场景&#10;不要夸大效果"
+              ></textarea>
+            </section>
+
+            <section class="agent-settings-card">
+              <div class="agent-settings-card-head">
+                <span>禁用词 / 禁止表达</span>
+                <small>逗号或换行分隔</small>
+              </div>
+              <textarea
+                v-model="agentSettingsForm.forbidden_wordsText"
+                rows="6"
+                :disabled="agentSettingsBusy"
+                placeholder="最强&#10;100%有效&#10;保证转化"
+              ></textarea>
+            </section>
+
+            <section class="agent-settings-card knowledge-policy-card">
+              <div class="agent-settings-card-head">
+                <span>知识库引用</span>
+                <small>控制 AI 员工如何使用资料</small>
+              </div>
+              <label>引用方式
+                <select v-model="agentSettingsForm.knowledge_policy.mode" :disabled="agentSettingsBusy">
+                  <option value="auto">自动引用</option>
+                  <option value="manual_select">生成前选择</option>
+                  <option value="required">必须引用</option>
+                  <option value="off">不使用知识库</option>
+                </select>
+              </label>
+              <label>最少引用资料数
+                <input v-model.number="agentSettingsForm.knowledge_policy.min_hits" type="number" min="0" :disabled="agentSettingsBusy" />
+              </label>
+              <label>优先引用分类
+                <input v-model="agentSettingsForm.preferred_categoriesText" type="text" :disabled="agentSettingsBusy" placeholder="产品资料, 客户案例" />
+              </label>
+            </section>
+
+
+            <section class="agent-settings-card wide visual-rules-card">
+              <div class="agent-settings-card-head">
+                <span>封面与视觉规则</span>
+                <small>控制封面风格、画面元素、文字边界和禁止出现的视觉表达</small>
+              </div>
+              <div class="agent-visual-rules-grid">
+                <label>封面风格
+                  <textarea
+                    v-model="agentSettingsForm.visual_style_tagsText"
+                    rows="3"
+                    :disabled="agentSettingsBusy"
+                    placeholder="轻奢, 通勤, 干净高级, 真实试穿"
+                  ></textarea>
+                </label>
+                <label>画面元素
+                  <textarea
+                    v-model="agentSettingsForm.visual_elementsText"
+                    rows="3"
+                    :disabled="agentSettingsBusy"
+                    placeholder="模特试穿, 面料细节, 办公室场景, 产品特写"
+                  ></textarea>
+                </label>
+                <label>封面文字规则
+                  <textarea
+                    v-model="agentSettingsForm.cover_text_rulesText"
+                    rows="3"
+                    :disabled="agentSettingsBusy"
+                    placeholder="标题 8-12 个字，避免夸张促销，突出通勤场景"
+                  ></textarea>
+                </label>
+                <label>禁止出现
+                  <textarea
+                    v-model="agentSettingsForm.visual_negative_rulesText"
+                    rows="3"
+                    :disabled="agentSettingsBusy"
+                    placeholder="低价促销感, 大红大黄促销贴, 夸张对比图, 虚假效果承诺"
+                  ></textarea>
+                </label>
+              </div>
+              <label>补充视觉提示词
+                <textarea
+                  v-model="agentSettingsForm.visual_prompt_extra"
+                  rows="3"
+                  :disabled="agentSettingsBusy"
+                  placeholder="画面要像高端品牌 lookbook，不要像直播间促销图"
+                ></textarea>
+              </label>
+            </section>
+          </div>
+        </section>
+
+        <aside class="agent-settings-summary-panel" aria-label="Agent 设置摘要">
+          <div class="agent-settings-summary-card primary">
+            <span>当前 Agent 会如何工作</span>
+            <strong>{{ agentSettingsForm.name || '内容运营 Agent' }}</strong>
+            <p>默认以“文案总提示词”和“封面总提示词”为准，旧结构化字段仅作为兼容数据保留。</p>
+          </div>
+          <div class="agent-settings-summary-card">
+            <span>当前角色方案</span>
+            <strong>{{ agentPresetLabel }}</strong>
+            <p>保存后，主稿、平台短文和封面提示词都会读取这套 Agent 设置。</p>
+          </div>
+          <div class="agent-settings-summary-card">
+            <span>知识库引用策略</span>
+            <strong>{{ agentKnowledgePolicyLabel }}</strong>
+            <p>最少引用 {{ agentSettingsForm.knowledge_policy.min_hits || 0 }} 条资料；优先分类：{{ agentPreferredCategoryLabel }}</p>
+          </div>
+          <div class="agent-settings-summary-grid">
+            <div>
+              <span>文案提示词字数</span>
+              <strong>{{ agentTextPromptCharCount }}</strong>
+            </div>
+            <div>
+              <span>封面提示词字数</span>
+              <strong>{{ agentCoverPromptCharCount }}</strong>
+            </div>
+          </div>
+          <div class="agent-settings-summary-card">
+            <span>文案链路</span>
+            <strong>主稿 + 平台短文</strong>
+            <p>保存后，主稿和平台改写都会优先读取文案总提示词。</p>
+          </div>
+          <div class="agent-settings-summary-card">
+            <span>封面链路</span>
+            <strong>封面 / 生图 Prompt</strong>
+            <p>保存后，封面规划会优先读取封面总提示词，并保留文章优先原则。</p>
+          </div>
+          <div class="agent-settings-summary-actions">
+            <button type="button" class="primary-button" :disabled="agentSettingsBusy" @click="saveAgentSettings">
+              <span v-if="agentSettingsSaving" class="knowledge-spinner small" aria-hidden="true"></span>
+              {{ agentSettingsSaving ? '保存中' : '保存设置' }}
+            </button>
+            <button type="button" class="ghost-button" :disabled="agentSettingsBusy" @click="resetAgentSettings">
+              <span v-if="agentSettingsResetting" class="knowledge-spinner small" aria-hidden="true"></span>
+              {{ agentSettingsResetting ? '恢复中' : '恢复默认' }}
+            </button>
+            <p class="agent-settings-reset-note">恢复默认会回到通用内容运营，不会删除资料库或历史记录。</p>
+          </div>
+          <div class="knowledge-boundary-box agent-settings-boundary">
+            <strong>生效规则</strong>
+            <ul>
+              <li>优先级：默认配置 → 客户保存设置 → 管理员确认的优化建议 → 本次用户输入。</li>
+              <li>优化建议不会自动生效，必须由管理员确认，且支持回滚。</li>
+              <li>这里不会调用真实模型、不会自动发布、不会上传外部平台。</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section
+      v-else-if="leftPanelMode === 'knowledge'"
+      :class="['knowledge-workspace', 'knowledge-panel', knowledgeViewMode === 'advanced' ? 'advanced' : 'simple']"
+      aria-label="私有资料库工作区"
+    >
+      <div class="workspace-page-header knowledge-head">
+        <div class="workspace-title-block">
+          <span class="workspace-kicker">{{ knowledgeViewMode === 'simple' ? '私有资料库' : '私有知识库 · 高级管理' }}</span>
+          <h2>{{ knowledgeViewMode === 'simple' ? '管理企业资料' : '查看系统整理结果' }}</h2>
+          <p>{{ knowledgeViewMode === 'simple' ? '上传企业资料，系统会整理成 AI 可引用的知识。' : '查看系统整理结果、检索链路和管理员工具。' }}</p>
+        </div>
+        <div class="workspace-header-actions knowledge-head-actions">
+          <button type="button" class="primary-button small" @click="focusKnowledgeUpload">上传资料</button>
+          <button type="button" class="ghost-button small" @click="openKnowledgeAdvanced">高级管理</button>
+          <button type="button" class="ghost-button small" :disabled="knowledgeExportLoading" @click="exportKnowledgeData">
+            {{ knowledgeExportLoading ? '导出中' : '导出' }}
+          </button>
+        </div>
+      </div>
+      <p v-if="knowledgeError" class="knowledge-error" role="alert">
+        <span class="knowledge-error-icon">⚠</span>{{ knowledgeError }}
+        <button v-if="knowledgeError.startsWith('加载文档列表失败')" type="button" class="knowledge-retry-link" @click="loadKnowledgeDocuments">重试</button>
+      </p>
+
+      <template v-if="knowledgeViewMode === 'simple'">
+        <div class="knowledge-customer-hero" aria-label="私有资料库说明">
+          <div>
+            <span>企业资料库</span>
+            <strong>上传企业资料，AI 员工会自动引用</strong>
+            <p>上传资料后，系统会自动整理成 AI 可用知识。后续内容 Agent、客服 Agent 会优先引用这些资料。</p>
+          </div>
+          <button type="button" class="ghost-button small" @click="openKnowledgeAdvanced">
+            高级管理
+          </button>
+        </div>
+
+        <div class="knowledge-customer-status" aria-label="AI 可用状态">
+          <article v-for="item in customerKnowledgeStatusCards" :key="item.label" class="knowledge-status-card">
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.note }}</small>
+          </article>
+        </div>
+
+        <div id="knowledge-upload-card" class="knowledge-import-box customer-import">
+          <div class="knowledge-card-title-row">
+            <div>
+              <label>上传资料</label>
+              <p class="knowledge-layer-note">粘贴文本或上传文件，系统会自动分类和打标签。</p>
+            </div>
+            <span class="knowledge-mode-pill">粘贴文本</span>
+          </div>
+          <input
+            v-model.trim="knowledgeNewTitle"
+            type="text"
+            placeholder="资料标题（必填）"
+            :disabled="knowledgeImporting"
+            aria-label="资料标题"
+          />
+          <textarea
+            v-model="knowledgeNewContent"
+            rows="4"
+            placeholder="粘贴企业资料正文，例如产品介绍、FAQ、销售话术、客户案例"
+            :disabled="knowledgeImporting"
+            aria-label="资料正文"
+          ></textarea>
+          <button
+            type="button"
+            class="primary-button small"
+            :disabled="knowledgeImporting || !knowledgeNewTitle || !knowledgeNewContent.trim()"
+            @click="importKnowledgeDoc"
+          >
+            <span v-if="knowledgeImporting" class="knowledge-spinner" aria-hidden="true"></span>
+            {{ knowledgeImporting ? '上传中...' : '保存到资料库' }}
+          </button>
+          <p v-if="knowledgeImportStatus" class="knowledge-import-status" :class="{ 'success': knowledgeImportSuccess }" role="status">
+            {{ knowledgeImportStatus }}
+          </p>
+          <p v-else-if="!knowledgeNewTitle && knowledgeNewContent.trim()" class="knowledge-hint">请填写标题</p>
+          <p v-else-if="knowledgeNewTitle && !knowledgeNewContent.trim()" class="knowledge-hint">请填写正文内容</p>
+
+          <div class="knowledge-upload-box">
+            <div class="knowledge-upload-head">
+              <label>上传文件</label>
+              <small>支持 PDF / Word / TXT / Markdown；扫描版 PDF 暂不支持 OCR。</small>
+            </div>
+            <input
+              ref="knowledgeFileInput"
+              type="file"
+              accept=".txt,.md,.docx,.pdf"
+              class="knowledge-file-input"
+              :disabled="knowledgeUploading"
+              @change="onKnowledgeFileSelected"
+            />
+            <button
+              type="button"
+              class="ghost-button small"
+              :disabled="knowledgeUploading || knowledgeImporting"
+              @click="triggerKnowledgeFilePick"
+            >
+              <span v-if="knowledgeUploading" class="knowledge-spinner" aria-hidden="true"></span>
+              {{ knowledgeUploading ? '上传中...' : '选择 PDF / Word / TXT / Markdown' }}
+            </button>
+            <p v-if="knowledgeUploadSuccess && knowledgeUploadStatus" class="knowledge-import-status success" role="status">
+              {{ knowledgeUploadStatus }}
+            </p>
+            <p v-else-if="knowledgeUploadError" class="knowledge-error" role="alert">
+              <span class="knowledge-error-icon">⚠</span>{{ knowledgeUploadError }}
+            </p>
+          </div>
+
+          <div class="knowledge-upload-box media-upload-box">
+            <div class="knowledge-upload-head">
+              <label>上传录音 / 视频</label>
+              <small>系统会先保存原文件，再尝试本地转写成文字并整理进资料库。</small>
+            </div>
+            <input
+              ref="knowledgeMediaInput"
+              type="file"
+              accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,.mp4,.mov,.mkv,.webm,.avi"
+              class="knowledge-file-input"
+              :disabled="knowledgeMediaUploading"
+              @change="onKnowledgeMediaSelected"
+            />
+            <button
+              type="button"
+              class="ghost-button small"
+              :disabled="knowledgeMediaUploading || knowledgeImporting"
+              @click="triggerKnowledgeMediaPick"
+            >
+              <span v-if="knowledgeMediaUploading" class="knowledge-spinner" aria-hidden="true"></span>
+              {{ knowledgeMediaUploading ? '上传转写中...' : '选择音频 / 视频文件' }}
+            </button>
+            <p class="knowledge-hint">如果当前电脑未配置本地转写工具，文件会先保存，后续可补转写或上传文字稿。</p>
+            <p v-if="knowledgeMediaStatus" class="knowledge-import-status" :class="{ 'success': knowledgeMediaSuccess }" role="status">
+              {{ knowledgeMediaStatus }}
+            </p>
+            <p v-if="knowledgeMediaError" class="knowledge-error" role="alert">
+              <span class="knowledge-error-icon">⚠</span>{{ knowledgeMediaError }}
+            </p>
+          </div>
+        </div>
+
+        <div class="knowledge-list-box">
+          <div class="knowledge-list-head">
+            <div>
+              <span>{{ knowledgeHasSearched && knowledgeRetrieveResult ? '搜索结果' : '最近资料' }}</span>
+              <small>{{ knowledgeHasSearched && knowledgeRetrieveResult ? `${knowledgeRetrieveResult.total || 0} 条命中` : `${recentKnowledgeDocuments.length} 份资料` }}</small>
+            </div>
+            <button type="button" class="ghost-button small" :disabled="knowledgeLoadingDocs" @click="loadKnowledgeDocuments">
+              <span v-if="knowledgeLoadingDocs" class="knowledge-spinner small" aria-hidden="true"></span>
+              {{ knowledgeLoadingDocs ? '加载中' : '刷新' }}
+            </button>
+          </div>
+          <div v-if="knowledgeLoadingDocs && !knowledgeDocuments.length" class="knowledge-skeleton" aria-label="加载中">
+            <div class="knowledge-skeleton-line"></div>
+            <div class="knowledge-skeleton-line short"></div>
+            <div class="knowledge-skeleton-line"></div>
+          </div>
+          <div v-else-if="recentKnowledgeDocuments.length" class="knowledge-doc-list">
+            <article v-for="doc in recentKnowledgeDocuments" :key="doc.document_id" class="knowledge-doc-card customer-doc-card">
+              <div class="customer-doc-head">
+                <strong>{{ doc.title }}</strong>
+                <span :class="['knowledge-quality-badge', documentReadyClass(doc)]">{{ documentReadyLabel(doc) }}</span>
+              </div>
+              <small class="knowledge-doc-source-line">{{ documentMetaLine(doc) }}</small>
+              <div class="knowledge-doc-tags">
+                <span class="knowledge-category-tag">{{ doc.category || '未分类' }}</span>
+                <span v-for="tag in visibleDocTags(doc)" :key="doc.document_id + tag" class="knowledge-tag">{{ tag }}</span>
+                <span v-if="hiddenDocTagCount(doc)" class="knowledge-tag muted">+{{ hiddenDocTagCount(doc) }}</span>
+              </div>
+              <div class="knowledge-doc-actions">
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeDetail(doc)">查看</button>
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeEdit(doc)">编辑</button>
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="reclassifyKnowledgeDoc(doc)">重分类</button>
+                <button type="button" class="ghost-button tiny danger" :disabled="isKnowledgeBusy" @click="deleteKnowledgeDoc(doc)">删除</button>
+              </div>
+            </article>
+          </div>
+          <div v-else class="knowledge-empty-state">
+            <span class="knowledge-empty-icon" aria-hidden="true">📁</span>
+            <p>还没有资料</p>
+            <small>上传企业资料后，这里会显示最近整理结果。</small>
+          </div>
+        </div>
+
+        <section v-if="knowledgeDetail || knowledgeDetailLoading" class="knowledge-detail-panel" aria-label="资料详情">
+          <div class="knowledge-detail-head">
+            <span>资料详情</span>
+            <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="closeKnowledgeDetail">关闭</button>
+          </div>
+          <div v-if="knowledgeDetailLoading" class="knowledge-search-loading" aria-label="加载中">
+            <span class="knowledge-spinner" aria-hidden="true"></span>
+            <span>正在加载详情...</span>
+          </div>
+          <div v-else-if="knowledgeDetail" class="knowledge-detail-body">
+            <p v-if="knowledgeManageStatus" class="knowledge-manage-status success" role="status">{{ knowledgeManageStatus }}</p>
+            <p v-if="knowledgeManageError" class="knowledge-manage-error" role="alert">
+              <span class="knowledge-error-icon">⚠</span>{{ knowledgeManageError }}
+            </p>
+            <template v-if="!knowledgeEditing">
+              <h4 class="knowledge-detail-title">{{ knowledgeDetail.title }}</h4>
+              <div class="knowledge-detail-meta">
+                <span class="knowledge-category-tag">{{ knowledgeDetail.category || '未分类' }}</span>
+                <span v-for="tag in (knowledgeDetail.tags || [])" :key="tag" class="knowledge-tag">{{ tag }}</span>
+                <span :class="['knowledge-quality-badge', documentReadyClass(knowledgeDetail)]">{{ documentReadyLabel(knowledgeDetail) }}</span>
+              </div>
+              <dl v-if="knowledgeDetail.source_type === 'audio' || knowledgeDetail.source_type === 'video'" class="knowledge-media-meta">
+                <div><dt>资料类型</dt><dd>{{ knowledgeDetail.source_type === 'audio' ? '音频资料' : '视频资料' }}</dd></div>
+                <div><dt>原文件</dt><dd>{{ knowledgeDetail.original_file_name || knowledgeDetail.source_filename || '已保存' }}</dd></div>
+                <div><dt>转写状态</dt><dd>{{ transcriptionStatusLabel(knowledgeDetail.transcription_status) || '未记录' }}</dd></div>
+                <div v-if="knowledgeDetail.transcription_error"><dt>说明</dt><dd>{{ knowledgeDetail.transcription_error }}</dd></div>
+              </dl>
+              <div class="knowledge-detail-content customer-detail-content">{{ knowledgeDetail.content }}</div>
+              <div class="knowledge-detail-actions">
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="startKnowledgeEdit">编辑</button>
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="reclassifyKnowledgeDoc(knowledgeDetail)">重分类</button>
+                <button type="button" class="ghost-button tiny danger" :disabled="isKnowledgeBusy" @click="deleteKnowledgeDoc(knowledgeDetail)">删除</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="knowledge-edit-form">
+                <label>标题
+                  <input v-model.trim="knowledgeEditForm.title" type="text" :disabled="knowledgeSaving" />
+                </label>
+                <label>分类
+                  <input v-model.trim="knowledgeEditForm.category" type="text" placeholder="如：产品资料 / 销售话术" :disabled="knowledgeSaving" />
+                </label>
+                <label>标签（逗号或空格分隔）
+                  <input v-model="knowledgeEditForm.tagsText" type="text" placeholder="数字人, 客服, 直播" :disabled="knowledgeSaving" />
+                </label>
+                <p class="knowledge-edit-hint">你可以随时修改分类和标签，帮助 AI 员工更好引用资料。</p>
+                <div class="knowledge-edit-actions">
+                  <button type="button" class="primary-button tiny" :disabled="knowledgeSaving" @click="saveKnowledgeEdit">
+                    <span v-if="knowledgeSaving" class="knowledge-spinner tiny" aria-hidden="true"></span>
+                    {{ knowledgeSaving ? '保存中...' : '保存' }}
+                  </button>
+                  <button type="button" class="ghost-button tiny" :disabled="knowledgeSaving" @click="cancelKnowledgeEdit">取消</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <div class="knowledge-search-box customer-search">
+          <label>搜索资料</label>
+          <div class="knowledge-search-row">
+            <input
+              v-model.trim="knowledgeQuery"
+              type="search"
+              placeholder="输入产品名、客户问题、销售话术关键词"
+              :disabled="knowledgeSearching"
+              aria-label="搜索关键词"
+              @keyup.enter="searchKnowledge"
+            />
+            <button
+              type="button"
+              class="ghost-button small"
+              :disabled="knowledgeSearching || !knowledgeQuery"
+              @click="searchKnowledge"
+            >
+              <span v-if="knowledgeSearching" class="knowledge-spinner small" aria-hidden="true"></span>
+              {{ knowledgeSearching ? '搜索中' : '搜索' }}
+            </button>
+          </div>
+          <div v-if="knowledgeSearching" class="knowledge-search-loading" aria-label="搜索中">
+            <span class="knowledge-spinner" aria-hidden="true"></span>
+            <span>正在搜索资料...</span>
+          </div>
+          <div v-else-if="knowledgeRetrieveResult && knowledgeRetrieveResult.results.length" class="knowledge-hit-list">
+            <article v-for="hit in knowledgeRetrieveResult.results" :key="hit.chunk_id" class="knowledge-hit-card customer-hit-card">
+              <div class="knowledge-hit-head">
+                <div class="knowledge-hit-title-group">
+                  <span v-if="hit.document_category" class="knowledge-category-tag">{{ hit.document_category }}</span>
+                  <strong>{{ hit.document_title }}</strong>
+                </div>
+              </div>
+              <p class="knowledge-hit-text">{{ hit.chunk_text }}</p>
+              <div class="knowledge-hit-meta">
+                <span v-for="tag in (hit.document_tags || [])" :key="'dt-' + tag" class="knowledge-doc-tag">{{ tag }}</span>
+              </div>
+              <div class="knowledge-hit-actions">
+                <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeDetail(hit)">查看资料</button>
+              </div>
+            </article>
+          </div>
+          <div v-else-if="knowledgeHasSearched && knowledgeRetrieveResult && knowledgeRetrieveResult.total === 0" class="knowledge-empty-state">
+            <span class="knowledge-empty-icon" aria-hidden="true">🔍</span>
+            <p>没有搜到相关资料</p>
+            <small>可以换个关键词，或先上传更多企业资料。</small>
+          </div>
+        </div>
+
+        <div class="knowledge-gen-confirm customer-ai-note" aria-label="AI 可用说明">
+          <div class="knowledge-gen-head">
+            <span>AI 可用状态</span>
+            <strong :class="knowledgeDocuments.length ? 'confirmed' : 'pending'">{{ knowledgeDocuments.length ? '已连接资料库' : '等待资料' }}</strong>
+          </div>
+          <p>上传后，资料会进入后续内容生成上下文；你也可以随时修改分类、删除资料或进入高级管理查看整理结果。</p>
+          <p>知识图谱将在后续版本展示资料、标签、结构化知识和 Agent 的关系。</p>
+          <small>本地资料库不会自动发布内容，也不会自动调用真实模型。</small>
+        </div>
+      </template>
+
+      <template v-else>
+      <div class="knowledge-system-hero" aria-label="五层知识系统概览">
+        <div>
+          <span>高级管理</span>
+          <strong>{{ knowledgeActiveTabInfo.layer }} · {{ knowledgeActiveTabInfo.label }}</strong>
+          <p>{{ knowledgeActiveTabInfo.note }}。这里用于管理员查看系统如何整理资料、调试检索和审核 Agent 优化建议。</p>
+        </div>
+        <button type="button" class="ghost-button small" @click="returnKnowledgeCustomerView">返回资料库</button>
+      </div>
+
+      <div class="knowledge-layer-tabs" role="tablist" aria-label="知识系统导航">
+        <button
+          v-for="tab in knowledgeTabs"
+          :key="tab.id"
+          type="button"
+          :class="{ active: knowledgeActiveTab === tab.id }"
+          @click="switchKnowledgeTab(tab.id)"
+        >
+          <span>{{ tab.layer }}</span>
+          <strong>{{ tab.label }}</strong>
+        </button>
+      </div>
+
+      <template v-if="knowledgeActiveTab === 'raw'">
+      <div class="knowledge-import-box">
+        <label>导入资料</label>
+        <input
+          v-model.trim="knowledgeNewTitle"
+          type="text"
+          placeholder="资料标题（必填）"
+          :disabled="knowledgeImporting"
+          aria-label="资料标题"
+        />
+        <textarea
+          v-model="knowledgeNewContent"
+          rows="4"
+          placeholder="粘贴正文内容（纯文本，必填）"
+          :disabled="knowledgeImporting"
+          aria-label="资料正文"
+        ></textarea>
+        <button
+          type="button"
+          class="primary-button small"
+          :disabled="knowledgeImporting || !knowledgeNewTitle || !knowledgeNewContent.trim()"
+          @click="importKnowledgeDoc"
+        >
+          <span v-if="knowledgeImporting" class="knowledge-spinner" aria-hidden="true"></span>
+          {{ knowledgeImporting ? '导入中...' : '导入资料' }}
+        </button>
+        <p v-if="knowledgeImportStatus" class="knowledge-import-status" :class="{ 'success': knowledgeImportSuccess }" role="status">
+          {{ knowledgeImportStatus }}
+        </p>
+        <p v-else-if="!knowledgeNewTitle && knowledgeNewContent.trim()" class="knowledge-hint">请填写标题</p>
+        <p v-else-if="knowledgeNewTitle && !knowledgeNewContent.trim()" class="knowledge-hint">请填写正文内容</p>
+
+        <!-- 任务包 11：文件上传入口 -->
+        <div class="knowledge-upload-box">
+          <label>或上传文件（支持 txt / md / docx / pdf）</label>
+          <input
+            ref="knowledgeFileInput"
+            type="file"
+            accept=".txt,.md,.docx,.pdf"
+            class="knowledge-file-input"
+            :disabled="knowledgeUploading"
+            @change="onKnowledgeFileSelected"
+          />
+          <button
+            type="button"
+            class="ghost-button small"
+            :disabled="knowledgeUploading || knowledgeImporting"
+            @click="triggerKnowledgeFilePick"
+          >
+            <span v-if="knowledgeUploading" class="knowledge-spinner" aria-hidden="true"></span>
+            {{ knowledgeUploading ? '上传中...' : '选择文件上传' }}
+          </button>
+          <p v-if="knowledgeUploadSuccess && knowledgeUploadStatus" class="knowledge-import-status success" role="status">
+            {{ knowledgeUploadStatus }}
+          </p>
+          <p v-else-if="knowledgeUploadError" class="knowledge-error" role="alert">
+            <span class="knowledge-error-icon">⚠</span>{{ knowledgeUploadError }}
+          </p>
+        </div>
+      </div>
+
+      <div class="knowledge-list-box">
+        <div class="knowledge-list-head">
+          <span>文档列表</span>
+          <button type="button" class="ghost-button small" :disabled="knowledgeLoadingDocs" @click="loadKnowledgeDocuments">
+            <span v-if="knowledgeLoadingDocs" class="knowledge-spinner small" aria-hidden="true"></span>
+            {{ knowledgeLoadingDocs ? '加载中' : '刷新' }}
+          </button>
+        </div>
+        <div v-if="knowledgeLoadingDocs && !knowledgeDocuments.length" class="knowledge-skeleton" aria-label="加载中">
+          <div class="knowledge-skeleton-line"></div>
+          <div class="knowledge-skeleton-line short"></div>
+          <div class="knowledge-skeleton-line"></div>
+        </div>
+        <div v-else-if="knowledgeDocuments.length" class="knowledge-doc-list">
+          <article v-for="doc in knowledgeDocuments" :key="doc.document_id" class="knowledge-doc-card">
+            <strong>{{ doc.title }}</strong>
+            <small>
+              {{ doc.chunk_count }} 片 · {{ doc.content_length || doc.char_count || 0 }} 字 · {{ documentSourceLabel(doc) }}
+              <span v-if="doc.source_filename" class="knowledge-source-file">📎 {{ doc.source_filename }}</span>
+              <span v-if="doc.transcription_status" class="knowledge-source-file">{{ transcriptionStatusLabel(doc.transcription_status) }}</span>
+            </small>
+            <div class="knowledge-doc-tags">
+              <span class="knowledge-category-tag">{{ doc.category || '未分类' }}</span>
+              <span v-for="tag in (doc.tags || [])" :key="tag" class="knowledge-tag">{{ tag }}</span>
+              <span v-if="doc.quality_status === 'warning'" class="knowledge-quality-badge warning" :title="(doc.quality_warnings || []).join('；')">⚠️ 待完善</span>
+              <span v-else-if="doc.quality_status === 'ok'" class="knowledge-quality-badge ok">✅</span>
+            </div>
+            <div class="knowledge-doc-actions">
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeDetail(doc)">详情</button>
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeDetail(doc); startKnowledgeEdit()">编辑</button>
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="reclassifyKnowledgeDoc(doc)">
+                <span v-if="knowledgeReclassifying && knowledgeDetail && knowledgeDetail.document_id === doc.document_id" class="knowledge-spinner tiny" aria-hidden="true"></span>
+                重分类
+              </button>
+              <button type="button" class="ghost-button tiny danger" :disabled="isKnowledgeBusy" @click="deleteKnowledgeDoc(doc)">删除</button>
+            </div>
+          </article>
+        </div>
+        <div v-else class="knowledge-empty-state">
+          <span class="knowledge-empty-icon" aria-hidden="true">📁</span>
+          <p>还没有导入任何资料</p>
+          <small>在上方输入标题和正文后点击"导入资料"</small>
+        </div>
+      </div>
+
+      <!-- 文档详情 / 编辑面板 -->
+      <section v-if="knowledgeDetail || knowledgeDetailLoading" class="knowledge-detail-panel" aria-label="文档详情">
+        <div class="knowledge-detail-head">
+          <span>文档详情</span>
+          <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="closeKnowledgeDetail">关闭</button>
+        </div>
+
+        <div v-if="knowledgeDetailLoading" class="knowledge-search-loading" aria-label="加载中">
+          <span class="knowledge-spinner" aria-hidden="true"></span>
+          <span>正在加载详情...</span>
+        </div>
+
+        <div v-else-if="knowledgeDetail" class="knowledge-detail-body">
+          <p v-if="knowledgeManageStatus" class="knowledge-manage-status success" role="status">{{ knowledgeManageStatus }}</p>
+          <p v-if="knowledgeManageError" class="knowledge-manage-error" role="alert">
+            <span class="knowledge-error-icon">⚠</span>{{ knowledgeManageError }}
+          </p>
+
+          <!-- 只读视图 -->
+          <template v-if="!knowledgeEditing">
+            <h4 class="knowledge-detail-title">{{ knowledgeDetail.title }}</h4>
+            <div class="knowledge-detail-meta">
+              <span class="knowledge-category-tag">{{ knowledgeDetail.category || '未分类' }}</span>
+              <span v-for="tag in (knowledgeDetail.tags || [])" :key="tag" class="knowledge-tag">{{ tag }}</span>
+            </div>
+
+            <!-- 资产概览分区 -->
+            <section class="knowledge-asset-section" aria-label="资产概览">
+              <span class="knowledge-detail-label">📊 资产概览</span>
+              <dl class="knowledge-detail-facts">
+                <div><dt>来源</dt><dd>{{ documentSourceLabel(knowledgeDetail) }}</dd></div>
+                <div v-if="knowledgeDetail.source_filename"><dt>原文件</dt><dd>📎 {{ knowledgeDetail.source_filename }} <span class="knowledge-file-type-badge">{{ (knowledgeDetail.file_type || '').toUpperCase() }}</span></dd></div>
+                <div v-if="knowledgeDetail.original_file_name"><dt>媒体文件</dt><dd>{{ knowledgeDetail.original_file_name }}</dd></div>
+                <div v-if="knowledgeDetail.transcription_status"><dt>转写状态</dt><dd>{{ transcriptionStatusLabel(knowledgeDetail.transcription_status) }}</dd></div>
+                <div v-if="knowledgeDetail.transcription_error"><dt>转写说明</dt><dd>{{ knowledgeDetail.transcription_error }}</dd></div>
+                <div><dt>创建时间</dt><dd>{{ knowledgeDetail.created_at }}</dd></div>
+                <div><dt>更新时间</dt><dd>{{ knowledgeDetail.updated_at }}</dd></div>
+                <div><dt>字数</dt><dd>{{ knowledgeDetail.content_length || knowledgeDetail.char_count || 0 }} 字</dd></div>
+                <div><dt>切片数</dt><dd>{{ knowledgeDetail.chunk_count }} 片</dd></div>
+              </dl>
+            </section>
+
+            <!-- 质量状态分区 -->
+            <section class="knowledge-asset-section" aria-label="质量状态">
+              <span class="knowledge-detail-label">
+                {{ knowledgeDetail.quality_status === 'ok' ? '✅ 质量状态' : '⚠️ 质量提醒' }}
+              </span>
+              <div v-if="knowledgeDetail.quality_status === 'ok'" class="knowledge-quality-ok">
+                资料质量良好，可用于检索与生成。
+              </div>
+              <ul v-else class="knowledge-quality-warnings">
+                <li v-for="w in (knowledgeDetail.quality_warnings || [])" :key="w">{{ w }}</li>
+              </ul>
+            </section>
+
+            <!-- 分类与标签来源分区 -->
+            <section class="knowledge-asset-section" aria-label="分类与标签">
+              <span class="knowledge-detail-label">🏷️ 分类与标签</span>
+              <dl class="knowledge-detail-facts">
+                <div><dt>分类</dt><dd>{{ knowledgeDetail.category || '未分类' }} <span class="knowledge-source-badge">{{ knowledgeDetail.category_source === 'manual' ? '手动' : '自动' }}</span></dd></div>
+                <div><dt>分类原因</dt><dd class="knowledge-reason-text">{{ knowledgeDetail.category_reason || '—' }}</dd></div>
+                <div><dt>标签</dt><dd>
+                  <span v-if="(knowledgeDetail.tags || []).length === 0">暂无</span>
+                  <span v-else>{{ knowledgeDetail.tags.join('、') }}</span>
+                  <span class="knowledge-source-badge">{{ knowledgeDetail.tags_source === 'manual' ? '手动' : '自动' }}</span>
+                </dd></div>
+                <div><dt>标签原因</dt><dd class="knowledge-reason-text">{{ knowledgeDetail.tag_reason || '—' }}</dd></div>
+              </dl>
+            </section>
+
+            <!-- 原文预览分区 -->
+            <section class="knowledge-asset-section" aria-label="原文预览">
+              <span class="knowledge-detail-label">📄 原文预览</span>
+              <div class="knowledge-detail-content">{{ knowledgeDetail.content }}</div>
+            </section>
+
+            <!-- 切片资产分区 -->
+            <section class="knowledge-asset-section" aria-label="切片资产">
+              <span class="knowledge-detail-label">🔪 切片资产（{{ knowledgeDetail.chunks.length }}）</span>
+              <ol class="knowledge-chunk-list">
+                <li v-for="chunk in knowledgeDetail.chunks" :key="chunk.chunk_id" class="knowledge-chunk-item">
+                  <div class="knowledge-chunk-head">
+                    <small>#{{ chunk.chunk_index }}</small>
+                    <span class="knowledge-category-tag tiny">{{ chunk.document_category || '未分类' }}</span>
+                    <span class="knowledge-chunk-length">{{ chunk.chunk_length || chunk.char_count || 0 }} 字</span>
+                    <span v-if="chunk.usage_count > 0" class="knowledge-chunk-usage">引用 {{ chunk.usage_count }} 次</span>
+                  </div>
+                  <p class="knowledge-chunk-text">{{ chunk.chunk_text }}</p>
+                  <div class="knowledge-chunk-tags">
+                    <span v-for="t in (chunk.document_tags || [])" :key="t" class="knowledge-doc-tag">{{ t }}</span>
+                  </div>
+                </li>
+              </ol>
+            </section>
+
+            <div class="knowledge-detail-actions">
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="startKnowledgeEdit">编辑元信息</button>
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="reclassifyKnowledgeDoc(knowledgeDetail)">
+                <span v-if="knowledgeReclassifying" class="knowledge-spinner tiny" aria-hidden="true"></span>
+                重新分类
+              </button>
+              <button type="button" class="ghost-button tiny danger" :disabled="isKnowledgeBusy" @click="deleteKnowledgeDoc(knowledgeDetail)">删除文档</button>
+            </div>
+          </template>
+
+          <!-- 编辑视图 -->
+          <template v-else>
+            <div class="knowledge-edit-form">
+              <label>标题
+                <input v-model.trim="knowledgeEditForm.title" type="text" :disabled="knowledgeSaving" />
+              </label>
+              <label>分类
+                <input v-model.trim="knowledgeEditForm.category" type="text" placeholder="如：产品资料 / 销售话术" :disabled="knowledgeSaving" />
+              </label>
+              <label>标签（逗号或空格分隔）
+                <input v-model="knowledgeEditForm.tagsText" type="text" placeholder="数字人, 客服, 直播" :disabled="knowledgeSaving" />
+              </label>
+              <p class="knowledge-edit-hint">编辑元信息不会修改正文和切片内容，但会同步更新切片的分类与标签。</p>
+              <div class="knowledge-edit-actions">
+                <button type="button" class="primary-button tiny" :disabled="knowledgeSaving" @click="saveKnowledgeEdit">
+                  <span v-if="knowledgeSaving" class="knowledge-spinner tiny" aria-hidden="true"></span>
+                  {{ knowledgeSaving ? '保存中...' : '保存' }}
+                </button>
+                <button type="button" class="ghost-button tiny" :disabled="knowledgeSaving" @click="cancelKnowledgeEdit">取消</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+      </template>
+
+      <template v-if="knowledgeActiveTab === 'retrieval'">
+      <div class="knowledge-search-box">
+        <label>AI 检索层</label>
+        <p class="knowledge-layer-note">这一层是给 Agent 调用的知识索引，不是原始资料本身。检索结果会带上分数、命中词、原因、来源分类和标签。</p>
+        <div class="knowledge-search-row">
+          <input
+            v-model.trim="knowledgeQuery"
+            type="search"
+            placeholder="输入关键词搜索知识库"
+            :disabled="knowledgeSearching"
+            aria-label="搜索关键词"
+            @keyup.enter="searchKnowledge"
+          />
+          <button
+            type="button"
+            class="ghost-button small"
+            :disabled="knowledgeSearching || !knowledgeQuery"
+            @click="searchKnowledge"
+          >
+            <span v-if="knowledgeSearching" class="knowledge-spinner small" aria-hidden="true"></span>
+            {{ knowledgeSearching ? '检索中' : '检索' }}
+          </button>
+        </div>
+        <div v-if="knowledgeRetrieveResult" class="knowledge-retrieve-summary">
+          <span>命中 {{ knowledgeRetrieveResult.total }} 条</span>
+        </div>
+        <div v-if="knowledgeSearching" class="knowledge-search-loading" aria-label="检索中">
+          <span class="knowledge-spinner" aria-hidden="true"></span>
+          <span>正在检索...</span>
+        </div>
+        <div v-else-if="knowledgeRetrieveResult && knowledgeRetrieveResult.results.length" class="knowledge-hit-list">
+          <article v-for="hit in knowledgeRetrieveResult.results" :key="hit.chunk_id" class="knowledge-hit-card">
+            <div class="knowledge-hit-head">
+              <div class="knowledge-hit-title-group">
+                <span v-if="hit.document_category" class="knowledge-category-tag">{{ hit.document_category }}</span>
+                <strong>{{ hit.document_title }}</strong>
+              </div>
+              <span class="knowledge-hit-score">{{ hit.score.toFixed(2) }}</span>
+            </div>
+            <p class="knowledge-hit-text">{{ hit.chunk_text }}</p>
+            <div class="knowledge-hit-meta">
+              <span v-for="term in (hit.matched_terms || [])" :key="term" class="knowledge-tag">{{ term }}</span>
+              <span v-for="tag in (hit.document_tags || [])" :key="'dt-' + tag" class="knowledge-doc-tag">{{ tag }}</span>
+              <small>{{ hit.reason }}</small>
+            </div>
+            <div class="knowledge-hit-actions">
+              <button type="button" class="ghost-button tiny" :disabled="isKnowledgeBusy" @click="openKnowledgeDetail(hit)">查看资料</button>
+            </div>
+          </article>
+        </div>
+        <div v-else-if="knowledgeHasSearched && knowledgeRetrieveResult && knowledgeRetrieveResult.total === 0" class="knowledge-empty-state">
+          <span class="knowledge-empty-icon" aria-hidden="true">🔍</span>
+          <p>没有命中资料</p>
+          <small>可以尝试换关键词，或先导入更多资料</small>
+        </div>
+      </div>
+
+      <div class="knowledge-gen-confirm" aria-label="用于内容生成确认">
+        <div class="knowledge-gen-head">
+          <span>用于内容生成</span>
+          <strong :class="knowledgeGenConfirmClass">{{ knowledgeGenConfirmLabel }}</strong>
+        </div>
+        <p v-if="knowledgeRetrieveResult && knowledgeRetrieveResult.results.length">
+          当前知识库命中 {{ knowledgeRetrieveResult.total }} 条，后续内容生成会自动读取这些命中资料作为 research_bundle 的一部分。
+        </p>
+        <p v-else>
+          暂无命中资料。导入资料后在上方搜索，命中结果会进入后续内容生产上下文（research_bundle 的 knowledge_hits 字段）。
+        </p>
+        <small>仅本地检索，不调用真实模型，不会自动发布。</small>
+      </div>
+      </template>
+
+      <template v-if="knowledgeActiveTab === 'structured'">
+        <section class="knowledge-layer-section" aria-label="结构化知识层">
+          <div class="knowledge-section-head">
+            <div>
+              <span>结构化知识对象</span>
+              <strong>{{ visibleStructuredEntities.length ? `${visibleStructuredEntities.length} 条知识对象` : '等待整理' }}</strong>
+              <p>把原始资料沉淀成商品信息、卖点、客服 FAQ、平台规则、品牌调性、爆款案例和设计规范。</p>
+            </div>
+            <button type="button" class="ghost-button small" :disabled="structuredEntitiesLoading" @click="loadStructuredKnowledge">
+              {{ structuredEntitiesLoading ? '加载中' : '刷新' }}
+            </button>
+          </div>
+          <div class="knowledge-filter-row">
+            <select v-model="structuredEntityTypeFilter" aria-label="结构化知识类型筛选">
+              <option v-for="option in structuredTypeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </div>
+          <p v-if="structuredEntitiesError" class="knowledge-error" role="alert"><span class="knowledge-error-icon">⚠</span>{{ structuredEntitiesError }}</p>
+          <div v-if="structuredEntitiesLoading" class="knowledge-search-loading">
+            <span class="knowledge-spinner" aria-hidden="true"></span><span>正在加载结构化知识...</span>
+          </div>
+          <div v-else-if="visibleStructuredEntities.length" class="knowledge-object-list">
+            <article v-for="entity in visibleStructuredEntities" :key="entity.entity_id" class="knowledge-object-card">
+              <div class="knowledge-object-head">
+                <span class="knowledge-category-tag">{{ knowledgeEntityType(entity) }}</span>
+                <strong>{{ entity.name }}</strong>
+              </div>
+              <p>{{ knowledgeEntitySummary(entity) }}</p>
+              <div class="knowledge-hit-meta">
+                <span v-for="tag in knowledgeEntityTags(entity)" :key="entity.entity_id + tag" class="knowledge-doc-tag">{{ tag }}</span>
+                <small>来源：{{ knowledgeEntitySource(entity) }} · workspace {{ knowledgeWorkspaceLabel }}</small>
+              </div>
+            </article>
+          </div>
+          <div v-else class="knowledge-empty-state">
+            <span class="knowledge-empty-icon" aria-hidden="true">🧩</span>
+            <p>上传资料并完成结构化整理后，这里会展示业务知识对象。</p>
+            <small>当前不伪造结构化结果；如果后端为空，页面保持空状态。</small>
+          </div>
+        </section>
+      </template>
+
+      <template v-if="knowledgeActiveTab === 'usage'">
+        <section class="knowledge-layer-section" aria-label="员工使用记录层">
+          <div class="knowledge-section-head">
+            <div>
+              <span>员工使用记录</span>
+              <strong>{{ usageStats ? `${usageStats.total_records || 0} 条记录` : '未加载' }}</strong>
+              <p>员工使用 Agent 后，这里会沉淀使用习惯，用于后续优化建议。</p>
+            </div>
+            <button type="button" class="ghost-button small" :disabled="usageLoading" @click="loadUsageLayer">
+              {{ usageLoading ? '加载中' : '刷新' }}
+            </button>
+          </div>
+          <p v-if="usageError" class="knowledge-error" role="alert"><span class="knowledge-error-icon">⚠</span>{{ usageError }}</p>
+          <div v-if="usageStats" class="knowledge-stat-grid">
+            <div><span>总记录数</span><strong>{{ usageStats.total_records || 0 }}</strong></div>
+            <div><span>已评分</span><strong>{{ usageStats.scored_count || 0 }}</strong></div>
+            <div><span>平均评分</span><strong>{{ Number(usageStats.avg_quality_score || 0).toFixed(2) }}</strong></div>
+          </div>
+          <div v-if="usageLoading" class="knowledge-search-loading">
+            <span class="knowledge-spinner" aria-hidden="true"></span><span>正在加载使用记录...</span>
+          </div>
+          <div v-else-if="usageRecords.length" class="knowledge-object-list">
+            <article v-for="record in usageRecords" :key="record.record_id" class="knowledge-object-card">
+              <div class="knowledge-object-head">
+                <span class="knowledge-category-tag">{{ actionDisplayLabel(record.action) }}</span>
+                <strong>{{ record.employee_name || record.employee_id || '未命名员工' }}</strong>
+              </div>
+              <p v-if="record.generated_content">{{ record.generated_content }}</p>
+              <p v-else-if="record.feedback">{{ record.feedback }}</p>
+              <p v-else>暂无内容摘要。</p>
+              <div class="knowledge-detail-facts compact">
+                <div><dt>Agent</dt><dd>{{ record.employee_name || 'AI 员工' }}</dd></div>
+                <div><dt>任务类型</dt><dd>{{ actionDisplayLabel(record.action) }}</dd></div>
+                <div><dt>用户动作</dt><dd>{{ record.feedback ? '反馈' : '记录' }}</dd></div>
+                <div><dt>知识资料</dt><dd>{{ formatUsageKnowledgeCount(record) }} 条</dd></div>
+              </div>
+              <div class="knowledge-hit-meta">
+                <small>{{ record.created_at || '未记录时间' }}</small>
+              </div>
+            </article>
+          </div>
+          <div v-else class="knowledge-empty-state">
+            <span class="knowledge-empty-icon" aria-hidden="true">📝</span>
+            <p>员工使用 Agent 后，这里会沉淀使用习惯，用于后续优化建议。</p>
+            <small>当前没有使用记录时不报错，也不会生成假数据。</small>
+          </div>
+        </section>
+      </template>
+
+      <template v-if="knowledgeActiveTab === 'optimization'">
+        <section class="knowledge-layer-section" aria-label="Agent 优化层">
+          <div class="knowledge-section-head">
+            <div>
+              <span>Agent 优化建议</span>
+              <strong>{{ optimizationSuggestions.length ? `${optimizationSuggestions.length} 条建议` : '等待生成' }}</strong>
+              <p>系统只生成建议，不会自动修改 Agent。应用建议必须由管理员确认，且支持回滚。</p>
+            </div>
+            <div class="knowledge-section-actions">
+              <button type="button" class="ghost-button small" :disabled="optimizationLoading" @click="generateKnowledgeOptimizationSuggestions">
+                {{ optimizationLoading ? '处理中' : '生成建议' }}
+              </button>
+              <button type="button" class="ghost-button small" :disabled="optimizationLoading" @click="loadOptimizationLayer">刷新</button>
+            </div>
+          </div>
+          <p v-if="optimizationStatus" class="knowledge-import-status success" role="status">{{ optimizationStatus }}</p>
+          <p v-if="optimizationError" class="knowledge-error" role="alert"><span class="knowledge-error-icon">⚠</span>{{ optimizationError }}</p>
+          <div v-if="optimizationStats" class="knowledge-stat-grid">
+            <div><span>总建议</span><strong>{{ optimizationStats.total_suggestions || 0 }}</strong></div>
+            <div><span>已应用变更</span><strong>{{ optimizationStats.total_applied_changes || 0 }}</strong></div>
+            <div><span>生效 override</span><strong>{{ activeOverrides.length }}</strong></div>
+          </div>
+          <div v-if="optimizationLoading" class="knowledge-search-loading">
+            <span class="knowledge-spinner" aria-hidden="true"></span><span>正在读取 Agent 优化层...</span>
+          </div>
+          <div v-else-if="optimizationSuggestions.length" class="knowledge-object-list">
+            <article v-for="suggestion in optimizationSuggestions" :key="suggestion.suggestion_id" class="knowledge-object-card">
+              <div class="knowledge-object-head">
+                <span class="knowledge-category-tag">{{ suggestionDisplayType(suggestion.type) }}</span>
+                <strong>{{ suggestion.title || suggestionDisplayType(suggestion.type) }}</strong>
+              </div>
+              <p>{{ suggestion.description }}</p>
+              <div class="knowledge-hit-meta">
+                <span class="knowledge-doc-tag">{{ suggestionStatusLabel(suggestion.status) }}</span>
+                <span class="knowledge-doc-tag">{{ priorityDisplayLabel(suggestion.priority) }}</span>
+                <small>证据：{{ evidenceSummary(suggestion.evidence) }}</small>
+              </div>
+              <div class="knowledge-doc-actions">
+                <button v-if="suggestion.status === 'pending'" type="button" class="ghost-button tiny" :disabled="optimizationActingId === suggestion.suggestion_id" @click="reviewKnowledgeOptimization(suggestion, 'approved')">采纳</button>
+                <button v-if="suggestion.status === 'pending'" type="button" class="ghost-button tiny" :disabled="optimizationActingId === suggestion.suggestion_id" @click="reviewKnowledgeOptimization(suggestion, 'rejected')">忽略</button>
+                <button v-if="suggestion.status === 'approved'" type="button" class="ghost-button tiny" :disabled="optimizationActingId === suggestion.suggestion_id" @click="applyKnowledgeOptimization(suggestion)">应用</button>
+                <button v-if="suggestion.status === 'applied'" type="button" class="ghost-button tiny danger" :disabled="optimizationActingId === suggestion.suggestion_id" @click="revertKnowledgeOptimization(suggestion)">回滚</button>
+              </div>
+            </article>
+          </div>
+          <div v-else class="knowledge-empty-state">
+            <span class="knowledge-empty-icon" aria-hidden="true">🛠️</span>
+            <p>暂无优化建议。</p>
+            <small>有足够使用记录后，可由管理员点击“生成建议”。不会自动改 prompt。</small>
+          </div>
+          <div class="knowledge-gen-confirm">
+            <div class="knowledge-gen-head">
+              <span>active_overrides 摘要</span>
+              <strong :class="activeOverrides.length ? 'confirmed' : 'pending'">{{ activeOverrides.length ? `${activeOverrides.length} 条生效` : '暂无生效' }}</strong>
+            </div>
+            <p v-if="activeOverrides.length">当前已有本地 override 生效；管理员可以在建议卡片中执行回滚。</p>
+            <p v-else>当前没有生效中的 override。</p>
+            <small>已应用变更日志：{{ appliedChanges.length }} 条。</small>
+          </div>
+        </section>
+      </template>
+
+      <template v-if="knowledgeActiveTab === 'settings'">
+        <section class="knowledge-layer-section" aria-label="设置与导出">
+          <div class="knowledge-section-head">
+            <div>
+              <span>设置 / 导出</span>
+              <strong>Workspace：{{ knowledgeWorkspaceLabel }}</strong>
+              <p>展示五层状态、导出入口和本地 Demo 安全边界。</p>
+            </div>
+            <button type="button" class="ghost-button small" :disabled="knowledgeExportLoading" @click="exportKnowledgeData">
+              {{ knowledgeExportLoading ? '导出中' : '导出知识库' }}
+            </button>
+          </div>
+          <p v-if="knowledgeExportStatus" class="knowledge-import-status success" role="status">{{ knowledgeExportStatus }}</p>
+          <p v-if="knowledgeExportError" class="knowledge-error" role="alert"><span class="knowledge-error-icon">⚠</span>{{ knowledgeExportError }}</p>
+          <p v-if="knowledgeLayersError" class="knowledge-error" role="alert"><span class="knowledge-error-icon">⚠</span>{{ knowledgeLayersError }}</p>
+          <div class="knowledge-stat-grid">
+            <div v-for="item in knowledgeStatusCards" :key="item.label">
+              <span>{{ item.label }}</span>
+              <strong>{{ item.value }}</strong>
+            </div>
+          </div>
+          <div class="knowledge-layer-status-list">
+            <article v-for="layer in knowledgeLayerCards" :key="layer.order" class="knowledge-object-card">
+              <div class="knowledge-object-head">
+                <span class="knowledge-category-tag">L{{ layer.order }}</span>
+                <strong>{{ layer.name }}</strong>
+              </div>
+              <p>{{ layer.description }}</p>
+              <div class="knowledge-hit-meta">
+                <span class="knowledge-doc-tag">{{ layer.status === 'implemented' ? '已实现' : layer.status }}</span>
+              </div>
+            </article>
+          </div>
+          <div class="knowledge-boundary-box">
+            <strong>安全边界</strong>
+            <ul>
+              <li>不自动发布。</li>
+              <li>不自动改 prompt，管理员确认后才应用 Agent 优化。</li>
+              <li>不调用真实模型，除非用户明确确认真实生成。</li>
+              <li>导出只读取本地知识库数据，不上传外部平台。</li>
+            </ul>
+          </div>
+        </section>
+      </template>
+      </template>
+    </section>
+
+    <section v-else-if="leftPanelMode === 'library'" class="history-workspace history-browser-workspace" aria-label="历史记录工作区">
+      <header class="workspace-page-header history-workspace-header history-browser-header">
+        <div class="workspace-title-block">
+          <span class="workspace-kicker">历史记录</span>
+          <h2>查看生成结果档案</h2>
+          <p>回到任意历史任务，复制主稿、平台版本、封面方案和发布包。</p>
+          <small class="history-mini-summary">{{ historyMiniSummary }}</small>
+        </div>
+        <div class="workspace-header-actions history-header-actions">
+          <button type="button" class="ghost-button small" :disabled="isBusy" @click="refreshList">
+            {{ isLoading ? '刷新中' : '刷新记录' }}
+          </button>
+          <button type="button" class="primary-button small" @click="showProgressPanel">去创作台</button>
+        </div>
+      </header>
+
+      <section v-if="taskLibraryCards.length || taskSearchQuery.trim()" class="history-browser-layout">
+        <aside class="history-task-sidebar" aria-label="任务记录">
+          <div class="history-sidebar-head">
+            <div>
+              <span>任务记录</span>
+              <strong>{{ taskLibraryCards.length ? `${taskLibraryCards.length} 条` : '暂无匹配' }}</strong>
+            </div>
+            <small>{{ taskLibraryStatusLabel }}</small>
+          </div>
+
+          <label class="history-search-label browser-search">
+            <span>搜索标题、摘要、平台、状态</span>
+            <input
+              v-model="taskSearchQuery"
+              class="task-library-search"
+              type="search"
+              placeholder="搜索标题、摘要、平台或状态"
+              aria-label="搜索历史记录"
+            />
+          </label>
+
+          <div class="task-filter-tabs history-filter-tabs history-browser-filters" role="tablist" aria-label="历史记录筛选">
+            <button
+              v-for="filter in historyBrowserFilters"
+              :key="filter.value"
+              type="button"
+              :class="{ active: taskStatusFilter === filter.value }"
+              @click="taskStatusFilter = filter.value"
+            >
+              {{ filter.label }}
+            </button>
+          </div>
+
+          <div v-if="taskLibraryCards.length" class="history-task-list history-browser-list">
+            <article
+              v-for="item in taskLibraryCards"
+              :key="item.threadId"
+              :class="['history-task-card', { active: item.threadId === currentThreadId, archived: item.isArchived }]"
+            >
+              <button
+                type="button"
+                class="history-task-main"
+                :disabled="isBusy"
+                @click="openThread(item.threadId)"
+              >
+                <div class="history-task-topline">
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.badge }}</span>
+                </div>
+                <p>{{ item.summary }}</p>
+                <div class="history-task-meta">
+                  <small>{{ item.typeLabel }}</small>
+                  <small>{{ item.updatedLabel }}</small>
+                </div>
+              </button>
+              <div class="history-task-actions" aria-label="历史任务操作">
+                <button type="button" :disabled="isBusy" @click="duplicateWorkflow(item)">复用任务</button>
+                <button type="button" :disabled="isBusy" @click="renameWorkflow(item)">改名</button>
+                <button type="button" :disabled="isBusy" @click="archiveWorkflow(item)">
+                  {{ item.isArchived ? '取消归档' : '归档' }}
+                </button>
+                <button type="button" class="danger" :disabled="isBusy" @click="deleteWorkflow(item)">删除</button>
+              </div>
+            </article>
+          </div>
+
+          <div v-else class="history-empty-state">
+            <strong>没有找到匹配记录</strong>
+            <p>换个关键词或筛选条件试试。</p>
+          </div>
+        </aside>
+
+        <main class="history-content-preview history-full-viewer" aria-label="完整生成内容查看器">
+          <template v-if="selectedHistoryCard">
+            <div class="history-preview-hero">
+              <div>
+                <span>完整生成内容</span>
+                <h3>{{ selectedHistoryCard.title }}</h3>
+                <p>{{ selectedHistoryCard.summary }}</p>
+              </div>
+              <div class="history-preview-actions">
+                <button type="button" class="primary-button small" :disabled="!selectedHistoryCopyText" @click="copySelectedHistoryContent">
+                  复制全部内容
+                </button>
+                <button type="button" class="ghost-button small" :disabled="isBusy" @click="duplicateWorkflow(selectedHistoryCard)">
+                  复用任务
+                </button>
+                <button type="button" class="ghost-button small" :disabled="isBusy" @click="continueSelectedHistoryTask">
+                  继续创作
+                </button>
+              </div>
+            </div>
+
+            <div class="history-preview-meta" aria-label="任务元信息">
+              <span>{{ selectedHistoryCard.badge }}</span>
+              <span>{{ selectedHistoryCard.updatedLabel }}</span>
+              <span>{{ selectedHistoryCard.typeLabel }}</span>
+              <span>本地保存 · 不会自动发布</span>
+            </div>
+
+            <p v-if="historyDetailLoading" class="history-copy-status" role="status">正在读取主稿、平台稿、封面方案和发布包...</p>
+            <p v-if="historyDetailError" class="history-copy-status warning" role="status">{{ historyDetailError }}</p>
+            <p v-if="historyCopyStatus" class="history-copy-status" role="status">{{ historyCopyStatus }}</p>
+
+            <div class="history-content-tabs" role="tablist" aria-label="历史内容类型">
+              <button
+                v-for="tab in historyContentTabs"
+                :key="tab.id"
+                type="button"
+                :class="{ active: historyActiveContentTab === tab.id }"
+                @click="historyActiveContentTab = tab.id"
+              >
+                {{ tab.label }}
+              </button>
+            </div>
+
+            <section v-if="visibleHistoryContentSections.length" class="history-content-viewer-body">
+              <article
+                v-for="section in visibleHistoryContentSections"
+                :key="section.id"
+                :class="['history-content-section', 'full-content-block', { main: section.id === 'article' }]"
+              >
+                <div class="history-content-section-head">
+                  <span>{{ section.kicker }}</span>
+                  <div class="history-content-copy-group">
+                    <strong>{{ section.meta }}</strong>
+                    <button type="button" class="ghost-button tiny" :disabled="!section.copyText" @click="copyHistoryContentBlock(section)">
+                      复制
+                    </button>
+                  </div>
+                </div>
+                <div v-if="section.error" class="history-empty-state compact">
+                  <strong>读取失败</strong>
+                  <p>{{ section.error }}</p>
+                </div>
+                <div v-else-if="section.type === 'knowledge' && section.hits?.length" class="history-knowledge-hit-list">
+                  <article v-for="(hit, index) in section.hits" :key="`history-hit-${index}`">
+                    <strong>{{ hit.document_title || hit.source_title || hit.title || '知识库资料' }}</strong>
+                    <small>{{ [hit.document_category, ...(hit.document_tags || [])].filter(Boolean).join(' · ') }}</small>
+                    <p>{{ hit.chunk_text || hit.text || hit.reason || '暂无片段' }}</p>
+                  </article>
+                </div>
+                <pre v-else-if="section.copyText" class="history-full-text">{{ section.copyText }}</pre>
+                <div v-else class="history-empty-state compact">
+                  <strong>{{ section.emptyTitle || '这部分没有保存完整内容' }}</strong>
+                  <p>{{ section.emptyText || '旧任务可能只保存了摘要，没有保存对应 artifact。' }}</p>
+                </div>
+              </article>
+            </section>
+
+            <section v-else class="history-content-section main">
+              <div class="history-empty-state compact">
+                <strong>这条历史记录没有保存完整正文</strong>
+                <p>{{ selectedHistoryOutputSummary }}</p>
+              </div>
+            </section>
+          </template>
+
+          <div v-else class="history-empty-state history-preview-empty">
+            <strong>{{ taskLibraryCards.length ? '选择一条任务查看生成内容' : '换个关键词或筛选条件试试' }}</strong>
+            <p>{{ taskLibraryCards.length ? '点击左侧任务后，右侧会展示生成正文、平台版本和知识库引用。' : '当前筛选没有匹配记录。' }}</p>
+          </div>
+        </main>
+      </section>
+
+      <div v-else class="history-empty-state history-full-empty">
+        <strong>还没有历史记录</strong>
+        <p>在创作台生成内容后，任务会出现在这里，方便后续复用。</p>
+        <button type="button" class="primary-button small" @click="showProgressPanel">去创作台</button>
+      </div>
+    </section>
+
+    <section v-else class="studio-grid" aria-label="AI 自媒体运营工作台">
       <aside class="progress-panel">
         <template v-if="leftPanelMode === 'progress'">
         <div class="panel-title">
@@ -111,73 +1478,6 @@
         </ol>
         </template>
 
-        <section v-else class="task-library standalone" aria-label="本地任务库">
-          <div class="task-library-head">
-            <div>
-              <span>本地任务库</span>
-              <strong>{{ taskLibraryCards.length ? `${taskLibraryCards.length} 条任务` : '暂无任务' }}</strong>
-            </div>
-            <div class="task-library-actions">
-              <button type="button" class="ghost-button small" @click="showProgressPanel">返回进度</button>
-              <button type="button" class="ghost-button small" :disabled="isBusy" @click="refreshList">刷新</button>
-            </div>
-          </div>
-          <div v-if="taskLibraryStatusMessage" :class="['task-library-health', taskLibraryHealthTone]" aria-label="本地任务库状态">
-            <span>{{ taskLibraryStatusLabel }}</span>
-            <p>{{ taskLibraryStatusMessage }}</p>
-          </div>
-          <input
-            v-model="taskSearchQuery"
-            class="task-library-search"
-            type="search"
-            placeholder="搜索标题、摘要或状态"
-            aria-label="搜索本地任务"
-          />
-          <div class="task-filter-tabs" role="tablist" aria-label="任务筛选">
-            <button
-              v-for="filter in taskStatusFilters"
-              :key="filter.value"
-              type="button"
-              :class="{ active: taskStatusFilter === filter.value }"
-              @click="taskStatusFilter = filter.value"
-            >
-              {{ filter.label }}
-            </button>
-          </div>
-          <div v-if="taskLibraryCards.length" class="task-library-list">
-            <article
-              v-for="item in taskLibraryCards"
-              :key="item.threadId"
-              :class="['task-library-card', { active: item.threadId === currentThreadId, archived: item.isArchived }]"
-            >
-              <button
-                type="button"
-                class="task-card-main"
-                :disabled="isBusy"
-                @click="openThread(item.threadId)"
-              >
-                <span>{{ item.badge }}</span>
-                <strong>{{ item.title }}</strong>
-                <p>{{ item.summary }}</p>
-                <small>{{ item.meta }}</small>
-              </button>
-              <div class="task-card-actions" aria-label="任务操作">
-                <button type="button" :disabled="isBusy" @click="renameWorkflow(item)">改名</button>
-                <button type="button" :disabled="isBusy" @click="toggleTaskMore(item.threadId)">
-                  {{ expandedTaskActionId === item.threadId ? '收起' : '更多' }}
-                </button>
-                <template v-if="expandedTaskActionId === item.threadId">
-                  <button type="button" :disabled="isBusy" @click="duplicateWorkflow(item)">复制</button>
-                  <button type="button" :disabled="isBusy" @click="archiveWorkflow(item)">
-                    {{ item.isArchived ? '取消归档' : '归档' }}
-                  </button>
-                  <button type="button" class="danger" :disabled="isBusy" @click="deleteWorkflow(item)">删除</button>
-                </template>
-              </div>
-            </article>
-          </div>
-          <p v-else class="task-library-empty">{{ taskLibraryEmptyMessage }}</p>
-        </section>
       </aside>
 
       <section class="agent-panel">
@@ -485,7 +1785,7 @@
 
           <div v-else-if="activeOutputKind === 'json'" class="product-empty-technical">
             <strong>这个结果属于技术结构</strong>
-            <p>产品台默认不展开原始 JSON；需要查看完整结构、history、diff 或 audit 时，请打开技术台。</p>
+            <p>产品台默认不展开原始 JSON；如需查看完整结构、history、diff 或 audit，请联系管理员查看技术详情。</p>
           </div>
 
           <article v-else :class="['productized-output-card', productPlatformCard.theme]">
@@ -793,7 +2093,7 @@
 
         <section class="detail-section">
           <h3>深度审阅</h3>
-          <a href="/guga-os-technical" target="_blank" rel="noreferrer">去技术台检查 provider 和 artifact</a>
+          <p>管理员可直接访问技术详情页面检查 provider 和 artifact。</p>
         </section>
       </div>
     </aside>
@@ -822,7 +2122,34 @@ import {
   startGugaWorkflow,
   startRealGugaArticle,
   startRealGugaContentPackage,
-  updateGugaWorkflowMetadata
+  updateGugaWorkflowMetadata,
+  listKnowledgeDocuments,
+  createKnowledgeDocument,
+  retrieveKnowledge,
+  getKnowledgeDocumentDetail,
+  deleteKnowledgeDocument,
+  updateKnowledgeDocument,
+  reclassifyKnowledgeDocument,
+  uploadKnowledgeFile,
+  uploadKnowledgeMedia,
+  fetchKnowledgeLayers,
+  fetchEntities,
+  fetchUsageRecords,
+  fetchUsageStats,
+  fetchOptimizationSuggestions,
+  fetchOptimizationStats,
+  generateOptimizationSuggestions,
+  reviewOptimizationSuggestion,
+  applyOptimizationSuggestion,
+  revertOptimizationSuggestion,
+  fetchAppliedChanges,
+  fetchActiveOverrides,
+  exportKnowledgeWorkspace,
+  getAgentConfig,
+  saveAgentConfig,
+  resetAgentConfig,
+  listAgentConfigPresets,
+  applyAgentConfigPreset
 } from './api'
 
 const sampleInput = `我想写一篇关于 AI 自媒体工作流的文章。核心观点是：很多人以为自媒体自动化只是让模型写一篇文章，但真正稳定的内容系统应该包括选题、资料整理、长文写作、人工审稿、封面规划、多平台适配和发布前事实检查。请把这个观点改写成适合小红书、公众号、抖音图文和 X/Twitter 发布的内容包。`
@@ -850,6 +2177,7 @@ const taskLibraryStatusError = ref('')
 const expandedTaskActionId = ref('')
 const taskSearchQuery = ref('')
 const taskStatusFilter = ref('real')
+const historyCopyStatus = ref('')
 const qualitySummary = ref({})
 const workflowPrePublishGate = ref({})
 const workflowMetadata = ref({})
@@ -858,6 +2186,108 @@ const providerConfigStatus = ref({})
 const providerStatusError = ref('')
 const showProviderDiagnostics = ref(false)
 const leftPanelMode = ref('progress')
+const knowledgeDocuments = ref([])
+const knowledgeWorkspaceId = ref('default')  // 工作空间 ID，默认使用 default，避免资料分散到根知识库
+const knowledgeError = ref('')
+const knowledgeNewTitle = ref('')
+const knowledgeNewContent = ref('')
+const knowledgeQuery = ref('')
+const knowledgeRetrieveResult = ref(null)
+const knowledgeImportStatus = ref('')
+const knowledgeImportSuccess = ref(false)
+const isKnowledgeBusy = ref(false)
+const knowledgeLoadingDocs = ref(false)
+const knowledgeImporting = ref(false)
+const knowledgeSearching = ref(false)
+const knowledgeHasSearched = ref(false)
+const knowledgeDetail = ref(null)
+const knowledgeDetailLoading = ref(false)
+const knowledgeEditing = ref(false)
+const knowledgeEditForm = reactive({ title: '', category: '', tagsText: '' })
+const knowledgeSaving = ref(false)
+const knowledgeDeleting = ref(false)
+const knowledgeReclassifying = ref(false)
+const knowledgeManageError = ref('')
+const knowledgeManageStatus = ref('')
+const knowledgeUploading = ref(false)
+const knowledgeUploadStatus = ref('')
+const knowledgeUploadSuccess = ref(false)
+const knowledgeUploadError = ref('')
+const knowledgeFileInput = ref(null)
+const knowledgeMediaInput = ref(null)
+const knowledgeMediaUploading = ref(false)
+const knowledgeMediaStatus = ref('')
+const knowledgeMediaSuccess = ref(false)
+const knowledgeMediaError = ref('')
+let _knowledgeSuccessTimer = null
+const knowledgeViewMode = ref('simple')
+const knowledgeActiveTab = ref('raw')
+const knowledgeTabs = [
+  { id: 'raw', label: '原始资料', layer: 'L1', note: '上传、分类、切片和资料管理' },
+  { id: 'structured', label: '结构化知识', layer: 'L2', note: '业务对象、卖点、FAQ 和规则' },
+  { id: 'retrieval', label: 'AI 检索', layer: 'L3', note: '给 Agent 调用的知识索引' },
+  { id: 'usage', label: '使用记录', layer: 'L4', note: '沉淀员工使用和反馈' },
+  { id: 'optimization', label: 'Agent 优化', layer: 'L5', note: '建议、审核、应用和回滚' },
+  { id: 'settings', label: '设置/导出', layer: '配置', note: 'workspace、边界和备份' },
+]
+const knowledgeLayers = ref([])
+const knowledgeLayersLoading = ref(false)
+const knowledgeLayersError = ref('')
+const structuredEntities = ref([])
+const structuredEntitiesLoading = ref(false)
+const structuredEntitiesError = ref('')
+const structuredEntityTypeFilter = ref('')
+const usageRecords = ref([])
+const usageStats = ref(null)
+const usageLoading = ref(false)
+const usageError = ref('')
+const optimizationSuggestions = ref([])
+const optimizationStats = ref(null)
+const activeOverrides = ref([])
+const appliedChanges = ref([])
+const optimizationLoading = ref(false)
+const optimizationError = ref('')
+const optimizationStatus = ref('')
+const optimizationActingId = ref('')
+const knowledgeExportLoading = ref(false)
+const knowledgeExportError = ref('')
+const knowledgeExportStatus = ref('')
+const agentSettingsAgentId = ref('content_writer')
+const agentSettingsLoading = ref(false)
+const agentSettingsSaving = ref(false)
+const agentSettingsResetting = ref(false)
+const agentSettingsError = ref('')
+const agentSettingsStatus = ref('')
+const agentSettingsConfig = ref(null)
+const agentPresetList = ref([])
+const agentPresetLoading = ref(false)
+const agentPresetApplying = ref('')
+let agentSettingsStatusTimer = null
+const agentStyleQuickTags = ['专业', '口语化', '小红书种草', '高端感', '轻奢感', '克制', '活泼']
+const agentSettingsForm = reactive({
+  preset_id: '',
+  preset_name: '',
+  name: '',
+  agent_type: 'content_ops',
+  industry: '自定义',
+  role_prompt: '',
+  text_prompt: '',
+  cover_prompt: '',
+  style_tagsText: '',
+  output_rulesText: '',
+  forbidden_wordsText: '',
+  output_format: '标题 + 正文 + 标签',
+  preferred_categoriesText: '',
+  visual_style_tagsText: '',
+  visual_elementsText: '',
+  cover_text_rulesText: '',
+  visual_negative_rulesText: '',
+  visual_prompt_extra: '',
+  knowledge_policy: {
+    mode: 'manual_select',
+    min_hits: 1,
+  },
+})
 const generatedAssets = ref([])
 const publishTargets = ref([])
 const errors = ref([])
@@ -898,6 +2328,10 @@ const imageMetadata = ref({})
 const activeOutputTab = ref('article')
 const outputLoading = ref(false)
 const outputCache = reactive({})
+const historyDetailLoading = ref(false)
+const historyDetailError = ref('')
+const historyDetailArtifacts = reactive({})
+const historyActiveContentTab = ref('all')
 
 const refs = reactive({
   agent_brief_ref: '',
@@ -910,6 +2344,51 @@ const refs = reactive({
 })
 
 const isBusy = computed(() => isStarting.value || isStartingRealArticle.value || isStartingRealPackage.value || isBuildingAgentBrief.value || isRevisingOutput.value || isLoadingDemo.value || isLoading.value || outputLoading.value)
+const agentSettingsBusy = computed(() => agentSettingsLoading.value || agentSettingsSaving.value || agentSettingsResetting.value || Boolean(agentPresetApplying.value))
+const agentSettingsWorkspaceLabel = computed(() => knowledgeWorkspaceId.value || 'default')
+const topbarTitle = computed(() => {
+  if (leftPanelMode.value === 'agentSettings') return 'AI 员工配置台'
+  if (leftPanelMode.value === 'knowledge') return '私有资料库'
+  if (leftPanelMode.value === 'library') return '历史记录'
+  return 'AI 自媒体运营工作台'
+})
+const topbarSubtitle = computed(() => (
+  leftPanelMode.value === 'agentSettings'
+    ? '设置行业、语气、规则和知识库引用方式'
+    : leftPanelMode.value === 'knowledge'
+      ? '上传企业资料，AI 员工会自动整理并在后续任务中引用'
+      : leftPanelMode.value === 'library'
+        ? '查看过往内容任务、生成结果和可复用素材'
+        : '输入素材，生成多平台内容包和本地发布包'
+))
+const agentPolicyLabels = {
+  auto: '自动引用',
+  manual_select: '生成前选择',
+  required: '必须引用',
+  off: '不使用知识库',
+}
+const agentKnowledgePolicyLabel = computed(() => agentPolicyLabels[agentSettingsForm.knowledge_policy.mode] || '生成前选择')
+const agentPreferredCategoryLabel = computed(() => normalizeTextList(agentSettingsForm.preferred_categoriesText).join('、') || '暂无指定')
+const agentForbiddenWordCount = computed(() => normalizeTextList(agentSettingsForm.forbidden_wordsText).length)
+const agentStyleTagCount = computed(() => normalizeTextList(agentSettingsForm.style_tagsText).length)
+const agentVisualStyleLabel = computed(() => normalizeTextList(agentSettingsForm.visual_style_tagsText).join('\u3001') || '\u672a\u8bbe\u7f6e')
+const agentVisualElementCount = computed(() => normalizeTextList(agentSettingsForm.visual_elementsText).length)
+const agentVisualNegativeCount = computed(() => normalizeTextList(agentSettingsForm.visual_negative_rulesText).length)
+const agentPresetLabel = computed(() => agentSettingsForm.preset_name || agentSettingsForm.preset_id || '通用内容运营')
+const agentTextPromptCharCount = computed(() => String(agentSettingsForm.text_prompt || '').trim().length)
+const agentCoverPromptCharCount = computed(() => String(agentSettingsForm.cover_prompt || '').trim().length)
+const agentIndustryOptions = ['\u81ea\u5b9a\u4e49', '\u670d\u88c5', '\u7f8e\u5986', '\u672c\u5730\u751f\u6d3b', '\u6559\u80b2', '\u6570\u5b57\u4eba', 'AI \u81ea\u5a92\u4f53']
+const agentSettingsCustomIndustryOption = computed(() => {
+  const industry = String(agentSettingsForm.industry || '').trim()
+  return industry && !agentIndustryOptions.includes(industry) ? industry : ''
+})
+
+const agentPresetShortLabels = {
+  guga_ai_content_ops: 'AI 工具 / 内容运营',
+  business_operator: '商业观点 / 课程口播',
+  ecommerce_content_ops: '小红书 / 抖音种草',
+  custom_content_ops: '自定义',
+}
 const currentInterrupt = computed(() => interruptInfo.value?.action_required || '')
 const canSelectTopic = computed(() => currentInterrupt.value === 'select_guga_topic')
 const shortThreadId = computed(() => currentThreadId.value ? currentThreadId.value.replace('guga_local-dev_', '').slice(0, 8) : 'no task')
@@ -984,9 +2463,377 @@ const taskLibraryCards = computed(() => {
         summary: truncateText(item.summary || workflowStatusDescription(item), 48),
         badge,
         meta: [outputs.join(' · ') || workflowStatusLabel(item.status), formatWorkflowTime(item.updated_at || item.created_at)].filter(Boolean).join(' · '),
+        updatedLabel: formatWorkflowTime(item.updated_at || item.created_at) || '暂无时间',
+        typeLabel: outputs.join(' · ') || workflowStatusLabel(item.status),
       }
     })
 })
+
+const historyBrowserFilters = computed(() => (
+  taskStatusFilters.filter(item => ['all', 'real', 'demo', 'package-ready', 'archived'].includes(item.value))
+))
+
+const historyOverviewCards = computed(() => {
+  const rows = (workflowList.value || []).filter(item => !item.is_deleted && item.project_status !== 'deleted')
+  const activeRows = rows.filter(item => !item.is_archived && item.project_status !== 'archived')
+  const completedRows = rows.filter(item => item.has_publish_package || String(item.status || '').toLowerCase().includes('publish'))
+  const reusableRows = rows.filter(item => item.has_publish_package || Object.keys(item.content_counts || {}).length)
+  const latest = rows
+    .map(item => item.updated_at || item.created_at)
+    .filter(Boolean)
+    .sort((a, b) => String(b).localeCompare(String(a)))[0]
+  return [
+    { label: '全部记录', value: String(rows.length), note: '本地保存的内容任务' },
+    { label: '可见记录', value: String(activeRows.length), note: '不含归档和删除项' },
+    { label: '已完成', value: String(completedRows.length), note: '已生成发布包或完成内容' },
+    { label: '最近更新', value: formatWorkflowTime(latest) || '暂无', note: reusableRows.length ? `${reusableRows.length} 条可复用` : '生成后可复用' },
+  ]
+})
+
+const historyMiniSummary = computed(() => {
+  const cards = historyOverviewCards.value
+  const total = cards.find(item => item.label === '全部记录')?.value || '0'
+  const done = cards.find(item => item.label === '已完成')?.value || '0'
+  const latest = cards.find(item => item.label === '最近更新')?.value || '暂无'
+  return `${total} 条记录 · ${done} 条已完成 · 最近更新 ${latest}`
+})
+
+const historyListTitle = computed(() => {
+  if (taskSearchQuery.value.trim()) return '搜索结果'
+  const current = taskStatusFilters.find(item => item.value === taskStatusFilter.value)
+  return current?.label ? `${current.label}记录` : '历史任务'
+})
+
+const selectedHistoryCard = computed(() => {
+  if (!taskLibraryCards.value.length) return null
+  return taskLibraryCards.value.find(item => item.threadId === currentThreadId.value) || taskLibraryCards.value[0]
+})
+
+const selectedHistoryRefs = computed(() => historyRefsFromRaw(selectedHistoryCard.value?.raw || {}))
+
+const historyContentTabs = computed(() => ([
+  { id: 'all', label: '全部' },
+  { id: 'article', label: '主稿' },
+  { id: 'xiaohongshu', label: '小红书' },
+  { id: 'wechat', label: '公众号' },
+  { id: 'douyin', label: '抖音图文' },
+  { id: 'x_twitter', label: 'X/Twitter' },
+  { id: 'cover', label: '封面' },
+  { id: 'package', label: '发布包' },
+  { id: 'knowledge', label: '知识库引用' },
+]))
+
+const historyContentSections = computed(() => buildHistoryContentSections())
+
+const visibleHistoryContentSections = computed(() => {
+  if (historyActiveContentTab.value === 'all') return historyContentSections.value
+  const platformAliases = {
+    xiaohongshu: ['platform:xiaohongshu', 'platform:xhs'],
+    wechat: ['platform:wechat', 'platform:公众号'],
+    douyin: ['platform:douyin', 'platform:douyin_image'],
+    x_twitter: ['platform:x_twitter', 'platform:twitter', 'platform:x-twitter'],
+  }
+  const aliases = platformAliases[historyActiveContentTab.value] || [historyActiveContentTab.value]
+  return historyContentSections.value.filter(section => aliases.includes(section.id) || aliases.includes(section.group))
+})
+
+const selectedHistoryOutputLabel = computed(() => {
+  const raw = selectedHistoryCard.value?.raw || {}
+  const counts = raw.content_counts || {}
+  const parts = [
+    refs.article_ref && selectedHistoryCard.value?.threadId === currentThreadId.value ? '主稿' : '',
+    Number(counts.platforms || 0) ? `${counts.platforms} 个平台版本` : '',
+    Number(counts.assets || 0) ? `${counts.assets} 张封面` : '',
+    raw.has_publish_package ? '本地发布包' : '',
+  ].filter(Boolean)
+  return parts.join(' · ') || '暂无完整生成结果'
+})
+
+const selectedHistoryOutputSummary = computed(() => {
+  const raw = selectedHistoryCard.value?.raw || {}
+  if (selectedHistoryCard.value?.threadId === currentThreadId.value && activeOutputText.value) {
+    return truncateText(activeOutputText.value, 120)
+  }
+  return truncateText(raw.summary || workflowStatusDescription(raw), 120)
+})
+
+const selectedHistoryContentText = computed(() => {
+  if (!selectedHistoryCard.value) return ''
+  if (selectedHistoryCard.value.threadId === currentThreadId.value && activeOutputText.value) {
+    return activeOutputText.value
+  }
+  const raw = selectedHistoryCard.value.raw || {}
+  return raw.preview_text || raw.output_preview || raw.summary || workflowStatusDescription(raw)
+})
+
+const selectedHistoryContentBlocks = computed(() => {
+  const text = String(selectedHistoryContentText.value || '')
+    .replace(/\r/g, '')
+    .split(/\n{2,}|\n/)
+    .map(line => line.replace(/^#{1,4}\s+/, '').replace(/^[-*]\s+/, '').trim())
+    .filter(Boolean)
+  return text.slice(0, 10)
+})
+
+const selectedHistoryOutputChips = computed(() => {
+  const raw = selectedHistoryCard.value?.raw || {}
+  const counts = raw.content_counts || {}
+  const chips = []
+  if (selectedHistoryCard.value?.threadId === currentThreadId.value) {
+    outputTabs.value.forEach(tab => chips.push(tab.label))
+  }
+  const platformCount = Number(counts.platforms || 0)
+  const assetCount = Number(counts.assets || 0)
+  if (platformCount) chips.push(`${platformCount} 个平台版本`)
+  if (assetCount) chips.push(`${assetCount} 张封面`)
+  if (raw.has_publish_package) chips.push('本地发布包')
+  if (workflowIsDemo(raw)) chips.push('演示案例')
+  return [...new Set(chips)].slice(0, 8)
+})
+
+const selectedHistoryAssetLabel = computed(() => {
+  const count = selectedHistoryOutputChips.value.length
+  return count ? `${count} 项可查看内容` : '暂无平台版本'
+})
+
+const selectedHistoryCopyText = computed(() => {
+  const sections = historyContentSections.value.filter(section => section.copyText)
+  if (sections.length) {
+    return sections.map(section => `【${section.kicker}】\n${section.copyText}`).join('\n\n---\n\n')
+  }
+  const blocks = selectedHistoryContentBlocks.value
+  if (blocks.length) return blocks.join('\n\n')
+  return selectedHistoryOutputSummary.value || ''
+})
+
+const selectedHistoryKnowledgeHits = computed(() => {
+  const raw = selectedHistoryCard.value?.raw || {}
+  const candidates = [
+    raw.knowledge_hits,
+    raw.metadata?.knowledge_hits,
+    raw.metadata?.research_bundle?.knowledge_hits,
+  ].find(value => Array.isArray(value))
+  return Array.isArray(candidates) ? candidates : []
+})
+
+const selectedHistoryKnowledgeLabel = computed(() => {
+  const count = selectedHistoryKnowledgeHits.value.length
+  return count ? `使用了 ${count} 条资料` : '暂无知识库命中记录'
+})
+
+const selectedHistoryKnowledgeSummary = computed(() => {
+  const hits = selectedHistoryKnowledgeHits.value
+  if (!hits.length) return '这条历史记录里没有保存知识库命中；后续生成任务命中资料后会在这里展示。'
+  return hits
+    .slice(0, 3)
+    .map(hit => hit.document_title || hit.source_title || hit.title || hit.chunk_text || hit.text)
+    .filter(Boolean)
+    .map(text => truncateText(text, 34))
+    .join('、')
+})
+
+function historyRefsFromRaw(raw) {
+  const metadata = raw?.metadata || {}
+  const state = raw?.state || {}
+  const refsValue = metadata.refs || raw?.refs || {}
+  const platformDraftRefs = {
+    ...(raw?.platform_draft_refs || {}),
+    ...(state.platform_draft_refs || {}),
+    ...(metadata.platform_draft_refs || {}),
+    ...(refsValue.platform_draft_refs || {}),
+  }
+  return {
+    research_bundle_ref: raw?.research_bundle_ref || state.research_bundle_ref || metadata.research_bundle_ref || refsValue.research_bundle_ref || '',
+    article_ref: raw?.article_ref || state.article_ref || metadata.article_ref || refsValue.article_ref || '',
+    platform_draft_refs: platformDraftRefs,
+    visual_plan_ref: raw?.visual_plan_ref || state.visual_plan_ref || metadata.visual_plan_ref || refsValue.visual_plan_ref || '',
+    generated_assets_ref: raw?.generated_assets_ref || state.generated_assets_ref || metadata.generated_assets_ref || refsValue.generated_assets_ref || '',
+    publish_package_ref: raw?.publish_package_ref || state.publish_package_ref || metadata.publish_package_ref || refsValue.publish_package_ref || '',
+  }
+}
+
+function artifactEntry(ref) {
+  return ref ? historyDetailArtifacts[ref] : null
+}
+
+function artifactRawText(ref) {
+  const entry = artifactEntry(ref)
+  if (!entry || entry.error) return ''
+  const artifact = entry.data || {}
+  if (typeof artifact.raw_text === 'string') return artifact.raw_text
+  if (typeof artifact.text === 'string') return artifact.text
+  if (artifact.parsed_json) return JSON.stringify(artifact.parsed_json, null, 2)
+  return ''
+}
+
+function artifactParsedJson(ref) {
+  const entry = artifactEntry(ref)
+  if (!entry || entry.error) return null
+  const artifact = entry.data || {}
+  if (artifact.parsed_json && typeof artifact.parsed_json === 'object') return artifact.parsed_json
+  const raw = artifact.raw_text || artifact.text || ''
+  if (!raw || typeof raw !== 'string') return null
+  try {
+    return JSON.parse(raw)
+  } catch (error) {
+    return null
+  }
+}
+
+function artifactError(ref) {
+  const entry = artifactEntry(ref)
+  return entry?.error || ''
+}
+
+function platformDraftText(ref) {
+  const parsed = artifactParsedJson(ref)
+  if (parsed) {
+    const candidates = [
+      parsed.content,
+      parsed.text,
+      parsed.body,
+      parsed.draft,
+      parsed.markdown,
+      parsed.raw_text,
+      parsed.platform_text,
+    ].filter(value => typeof value === 'string' && value.trim())
+    if (candidates.length) return candidates[0]
+  }
+  return artifactRawText(ref)
+}
+
+function visualPlanText(ref) {
+  const parsed = artifactParsedJson(ref)
+  if (!parsed) return artifactRawText(ref)
+  const plans = Array.isArray(parsed) ? parsed : Array.isArray(parsed.plans) ? parsed.plans : Array.isArray(parsed.cover_plans) ? parsed.cover_plans : [parsed]
+  return plans.map((plan, index) => {
+    const textPack = plan.text_pack || {}
+    const rows = [
+      `封面方案 ${index + 1}`,
+      `平台：${platformName(plan.platform || plan.target_platform || '')}`,
+      `标题：${plan.title_text || textPack.title || textPack.headline || '未保存'}`,
+      `尺寸：${plan.aspect_ratio || plan.ratio || '未保存'}`,
+      `风格：${plan.cover_style || plan.style || '未保存'}`,
+      `封面文字：${JSON.stringify(textPack, null, 2)}`,
+      `提示词：\n${plan.prompt || plan.image_prompt || plan.cover_prompt || '未保存封面提示词'}`,
+    ]
+    return rows.filter(Boolean).join('\n')
+  }).join('\n\n---\n\n')
+}
+
+function publishPackageText(ref) {
+  const parsed = artifactParsedJson(ref)
+  if (!parsed) return artifactRawText(ref)
+  const text = parsed.text || parsed.content || {}
+  const platformDrafts = text.platform_drafts || parsed.platform_drafts || {}
+  const rows = [
+    `发布包：${parsed.title || parsed.topic || text.title || '本地发布包'}`,
+    `状态：${parsed.status || parsed.project_status || '本地保存，不会自动发布'}`,
+    `主稿：${text.article ? truncateText(text.article, 1000) : '未保存'}`,
+    ...Object.entries(platformDrafts).map(([platform, value]) => `${platformName(platform)}：\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`),
+  ]
+  return rows.filter(Boolean).join('\n\n')
+}
+
+function researchBundleKnowledgeHits() {
+  const parsed = artifactParsedJson(selectedHistoryRefs.value.research_bundle_ref)
+  const candidates = [
+    parsed?.knowledge_hits,
+    parsed?.research_bundle?.knowledge_hits,
+    parsed?.knowledge?.hits,
+  ].find(value => Array.isArray(value))
+  return Array.isArray(candidates) ? candidates : []
+}
+
+function formatKnowledgeHitsText(hits) {
+  return hits.map((hit, index) => [
+    `${index + 1}. ${hit.document_title || hit.source_title || hit.title || '知识库资料'}`,
+    hit.document_category ? `分类：${hit.document_category}` : '',
+    Array.isArray(hit.document_tags) && hit.document_tags.length ? `标签：${hit.document_tags.join('、')}` : '',
+    hit.reason ? `原因：${hit.reason}` : '',
+    hit.chunk_text || hit.text || '',
+  ].filter(Boolean).join('\n')).join('\n\n')
+}
+
+function buildHistoryContentSections() {
+  const raw = selectedHistoryCard.value?.raw || {}
+  const selectedRefs = selectedHistoryRefs.value
+  const sections = []
+  const articleText = selectedRefs.article_ref ? artifactRawText(selectedRefs.article_ref) : ''
+  sections.push({
+    id: 'article',
+    group: 'article',
+    type: 'text',
+    kicker: '主稿全文',
+    meta: selectedRefs.article_ref ? 'artifact 主稿' : '未保存主稿 ref',
+    copyText: articleText,
+    error: artifactError(selectedRefs.article_ref),
+    emptyTitle: '这条记录没有保存主稿全文',
+    emptyText: selectedHistoryOutputSummary.value,
+  })
+  const standardPlatforms = ['xiaohongshu', 'wechat', 'douyin', 'x_twitter']
+  const platformRefEntries = Object.entries(selectedRefs.platform_draft_refs || {})
+  const platformRefMap = platformRefEntries.reduce((acc, [platform, ref]) => {
+    acc[normalizePlatformKey(platform)] = ref
+    return acc
+  }, {})
+  const platformKeys = [
+    ...standardPlatforms,
+    ...platformRefEntries
+      .map(([platform]) => normalizePlatformKey(platform))
+      .filter(platform => platform && !standardPlatforms.includes(platform)),
+  ]
+  platformKeys.forEach((platform) => {
+    const ref = platformRefMap[platform] || ''
+    sections.push({
+      id: `platform:${platform}`,
+      group: `platform:${platform}`,
+      type: 'text',
+      kicker: `${platformName(platform)}版本全文`,
+      meta: ref ? 'artifact 平台稿' : '未保存平台稿 ref',
+      copyText: ref ? platformDraftText(ref) : '',
+      error: artifactError(ref),
+      emptyTitle: `这条任务没有保存${platformName(platform)}版本`,
+      emptyText: '旧任务可能只保存了平台标签，没有保存完整正文。',
+    })
+  })
+  sections.push({
+    id: 'cover',
+    group: 'cover',
+    type: 'text',
+    kicker: '封面方案 / 封面提示词',
+    meta: selectedRefs.visual_plan_ref ? 'visual plan artifact' : '未保存封面方案 ref',
+    copyText: selectedRefs.visual_plan_ref ? visualPlanText(selectedRefs.visual_plan_ref) : '',
+    error: artifactError(selectedRefs.visual_plan_ref),
+    emptyTitle: '这条任务没有保存封面方案',
+    emptyText: '生成封面方案后，会在这里展示标题、尺寸、风格和 prompt。',
+  })
+  sections.push({
+    id: 'package',
+    group: 'package',
+    type: 'text',
+    kicker: '本地发布包摘要',
+    meta: selectedRefs.publish_package_ref ? 'publish package artifact' : '未保存发布包 ref',
+    copyText: selectedRefs.publish_package_ref ? publishPackageText(selectedRefs.publish_package_ref) : '',
+    error: artifactError(selectedRefs.publish_package_ref),
+    emptyTitle: '这条任务没有保存本地发布包',
+    emptyText: '发布包只代表本地可复制内容，不会自动发布到平台。',
+  })
+  const hits = selectedHistoryKnowledgeHits.value.length ? selectedHistoryKnowledgeHits.value : researchBundleKnowledgeHits()
+  sections.push({
+    id: 'knowledge',
+    group: 'knowledge',
+    type: 'knowledge',
+    kicker: '知识库引用',
+    meta: hits.length ? `${hits.length} 条资料引用` : '暂无知识库引用',
+    hits,
+    copyText: hits.length ? formatKnowledgeHitsText(hits) : '',
+    error: artifactError(selectedRefs.research_bundle_ref),
+    emptyTitle: '这条记录没有保存知识库引用',
+    emptyText: raw.research_bundle_ref ? 'research bundle 已读取，但没有发现知识库命中。' : '旧任务可能没有启用资料库或没有命中资料。',
+  })
+  return sections
+}
 
 const taskLibraryEmptyMessage = computed(() => {
   if (taskSearchQuery.value.trim()) return '没有匹配的本地任务，可以换个关键词试试。'
@@ -1090,7 +2937,7 @@ const systemStatusBriefTitle = computed(() => {
   return '使用占位/本地流程'
 })
 const systemStatusBriefText = computed(() => {
-  if (providerStatusError.value) return '不影响主要创作流程，可到技术台查看详情。'
+  if (providerStatusError.value) return '不影响主要创作流程，如需排查请联系管理员查看技术详情。'
   const workflowEnabled = Boolean(providerConfigStatus.value?.workflow_real_provider_enabled)
   if (workflowEnabled) return '生成时可能调用真实模型；本地发布包仍不会自动发布到平台。'
   return '默认不自动扣费；只有明确确认真实生成时才会调用模型。'
@@ -1366,7 +3213,7 @@ const threadItems = computed(() => {
 const productOutputStatus = computed(() => {
   if (activeOutputKind.value === 'cover') return '封面方案和生成资产'
   if (activeOutputKind.value === 'package') return '本地发布就绪包 · 未真实发布'
-  if (activeOutputKind.value === 'json') return '技术结构已隐藏 · 可去技术台查看'
+  if (activeOutputKind.value === 'json') return '技术结构已隐藏 · 管理员可查看详情'
   const statusParts = ['平台成品', activeOutputLabel.value]
   if (activeOutputKind.value === 'article' && articleProviderSummary.value?.tone === 'real') statusParts.push('Sonnet')
   if (['xiaohongshu', 'wechat', 'douyin', 'thread'].includes(activeOutputKind.value)) statusParts.push('待人工审稿')
@@ -1757,6 +3604,16 @@ watch(coverFeedbackPlatformOptions, (items) => {
 watch(() => refs.publish_package_ref, (ref) => {
   if (ref) loadArtifact(ref)
 })
+
+watch(
+  () => `${selectedHistoryCard.value?.threadId || ''}:${JSON.stringify(selectedHistoryRefs.value)}`,
+  () => {
+    historyActiveContentTab.value = 'all'
+    historyCopyStatus.value = ''
+    loadSelectedHistoryArtifacts()
+  },
+  { immediate: true }
+)
 
 watch(currentCopyRef, (ref) => {
   resetOutputHistory()
@@ -2235,6 +4092,907 @@ async function showTaskLibraryPanel() {
   await refreshList()
 }
 
+function showKnowledgePanel() {
+  leftPanelMode.value = 'knowledge'
+  knowledgeViewMode.value = 'simple'
+  if (!knowledgeDocuments.value.length) {
+    loadKnowledgeDocuments()
+  }
+  loadKnowledgeSummary()
+}
+
+
+async function showAgentSettingsPanel() {
+  leftPanelMode.value = 'agentSettings'
+  if (!agentPresetList.value.length) {
+    loadAgentPresets()
+  }
+  if (!agentSettingsConfig.value) {
+    await loadAgentSettings()
+  }
+}
+
+function normalizeTextList(value) {
+  if (Array.isArray(value)) return value.map(item => String(item || '').trim()).filter(Boolean)
+  return String(value || '')
+    .split(/[\n,，;；]+/)
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+function agentPresetShortLabel(preset) {
+  const presetId = preset?.preset_id || ''
+  if (agentPresetShortLabels[presetId]) return agentPresetShortLabels[presetId]
+  const industry = String(preset?.industry || '').trim()
+  return industry.split('/').slice(0, 2).map(item => item.trim()).filter(Boolean).join(' / ') || '自定义'
+}
+
+function fillAgentSettingsForm(config) {
+  const policy = config?.knowledge_policy || {}
+  const visualRules = config?.visual_rules || {}
+  agentSettingsForm.preset_id = config?.preset_id || ''
+  agentSettingsForm.preset_name = config?.preset_name || ''
+  agentSettingsForm.name = config?.name || '内容运营 Agent'
+  agentSettingsForm.agent_type = config?.agent_type || 'content_ops'
+  agentSettingsForm.industry = config?.industry || '自定义'
+  agentSettingsForm.role_prompt = config?.role_prompt || '你是一个专业内容运营助手，会基于企业资料生成符合业务场景的内容。'
+  agentSettingsForm.text_prompt = String(config?.text_prompt || '')
+  agentSettingsForm.cover_prompt = String(config?.cover_prompt || '')
+  agentSettingsForm.style_tagsText = normalizeTextList(config?.style_tags).join(', ')
+  agentSettingsForm.output_rulesText = normalizeTextList(config?.output_rules).join('\n')
+  agentSettingsForm.forbidden_wordsText = normalizeTextList(config?.forbidden_words).join('\n')
+  agentSettingsForm.output_format = config?.output_format || '标题 + 正文 + 标签'
+  agentSettingsForm.knowledge_policy.mode = policy.mode || 'manual_select'
+  agentSettingsForm.knowledge_policy.min_hits = Number(policy.min_hits ?? 1)
+  agentSettingsForm.preferred_categoriesText = normalizeTextList(policy.preferred_categories).join(', ')
+  agentSettingsForm.visual_style_tagsText = normalizeTextList(visualRules.style_tags).join(', ')
+  agentSettingsForm.visual_elementsText = normalizeTextList(visualRules.elements).join(', ')
+  agentSettingsForm.cover_text_rulesText = normalizeTextList(visualRules.cover_text_rules).join('\n')
+  agentSettingsForm.visual_negative_rulesText = normalizeTextList(visualRules.negative_rules).join('\n')
+  agentSettingsForm.visual_prompt_extra = String(visualRules.prompt_extra || '')
+}
+
+function buildAgentSettingsPayload() {
+  return {
+    preset_id: agentSettingsForm.preset_id,
+    preset_name: agentSettingsForm.preset_name,
+    name: agentSettingsForm.name,
+    agent_type: agentSettingsForm.agent_type,
+    industry: agentSettingsForm.industry,
+    role_prompt: agentSettingsForm.role_prompt,
+    text_prompt: String(agentSettingsForm.text_prompt || '').trim(),
+    cover_prompt: String(agentSettingsForm.cover_prompt || '').trim(),
+    style_tags: normalizeTextList(agentSettingsForm.style_tagsText),
+    output_rules: normalizeTextList(agentSettingsForm.output_rulesText),
+    forbidden_words: normalizeTextList(agentSettingsForm.forbidden_wordsText),
+    output_format: agentSettingsForm.output_format,
+    knowledge_policy: {
+      mode: agentSettingsForm.knowledge_policy.mode,
+      min_hits: Number(agentSettingsForm.knowledge_policy.min_hits || 0),
+      preferred_categories: normalizeTextList(agentSettingsForm.preferred_categoriesText),
+    },
+    visual_rules: {
+      style_tags: normalizeTextList(agentSettingsForm.visual_style_tagsText),
+      elements: normalizeTextList(agentSettingsForm.visual_elementsText),
+      cover_text_rules: normalizeTextList(agentSettingsForm.cover_text_rulesText),
+      negative_rules: normalizeTextList(agentSettingsForm.visual_negative_rulesText),
+      prompt_extra: String(agentSettingsForm.visual_prompt_extra || '').trim(),
+    },
+  }
+}
+
+async function loadAgentPresets() {
+  agentPresetLoading.value = true
+  agentSettingsError.value = ''
+  try {
+    agentPresetList.value = await listAgentConfigPresets()
+  } catch (err) {
+    agentSettingsError.value = '读取角色方案失败：' + (err?.response?.data?.detail || err.message)
+    agentPresetList.value = []
+  } finally {
+    agentPresetLoading.value = false
+  }
+}
+
+function setAgentSettingsStatus(message) {
+  agentSettingsStatus.value = message
+  if (agentSettingsStatusTimer) clearTimeout(agentSettingsStatusTimer)
+  agentSettingsStatusTimer = setTimeout(() => {
+    agentSettingsStatus.value = ''
+    agentSettingsStatusTimer = null
+  }, 4000)
+}
+
+async function loadAgentSettings() {
+  agentSettingsLoading.value = true
+  agentSettingsError.value = ''
+  try {
+    const config = await getAgentConfig(agentSettingsAgentId.value, knowledgeWorkspaceId.value || undefined)
+    agentSettingsConfig.value = config
+    fillAgentSettingsForm(config)
+  } catch (err) {
+    agentSettingsError.value = '读取 Agent 设置失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    agentSettingsLoading.value = false
+  }
+}
+
+async function applyAgentPreset(preset) {
+  if (!preset?.preset_id || agentPresetApplying.value) return
+  const confirmed = window.confirm('切换角色方案会替换当前表单内容，但不会删除资料库和历史记录。是否继续？')
+  if (!confirmed) return
+  agentPresetApplying.value = preset.preset_id
+  agentSettingsError.value = ''
+  agentSettingsStatus.value = ''
+  try {
+    const config = await applyAgentConfigPreset(agentSettingsAgentId.value, preset.preset_id, knowledgeWorkspaceId.value || undefined)
+    agentSettingsConfig.value = config
+    fillAgentSettingsForm(config)
+    setAgentSettingsStatus(`✓ 已切换为：${config.preset_name || preset.preset_name || preset.name}`)
+  } catch (err) {
+    agentSettingsError.value = '切换角色方案失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    agentPresetApplying.value = ''
+  }
+}
+
+async function saveAgentSettings() {
+  if (agentSettingsSaving.value) return
+  agentSettingsSaving.value = true
+  agentSettingsError.value = ''
+  agentSettingsStatus.value = ''
+  try {
+    const config = await saveAgentConfig(agentSettingsAgentId.value, buildAgentSettingsPayload(), knowledgeWorkspaceId.value || undefined)
+    agentSettingsConfig.value = config
+    fillAgentSettingsForm(config)
+    setAgentSettingsStatus(`✓ 已保存 Agent 设置（版本 ${config.version || 1}）`)
+  } catch (err) {
+    agentSettingsError.value = '保存 Agent 设置失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    agentSettingsSaving.value = false
+  }
+}
+
+async function resetAgentSettings() {
+  if (agentSettingsResetting.value) return
+  const confirmed = window.confirm('恢复默认只会重置当前 workspace 的 Agent 设置，不会删除资料库或历史任务。是否继续？')
+  if (!confirmed) return
+  agentSettingsResetting.value = true
+  agentSettingsError.value = ''
+  agentSettingsStatus.value = ''
+  try {
+    const config = await resetAgentConfig(agentSettingsAgentId.value, knowledgeWorkspaceId.value || undefined)
+    agentSettingsConfig.value = config
+    fillAgentSettingsForm(config)
+    setAgentSettingsStatus('✓ 已恢复默认 Agent 设置')
+  } catch (err) {
+    agentSettingsError.value = '恢复默认失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    agentSettingsResetting.value = false
+  }
+}
+
+function appendAgentStyleTag(tag) {
+  const current = normalizeTextList(agentSettingsForm.style_tagsText)
+  if (!current.includes(tag)) current.push(tag)
+  agentSettingsForm.style_tagsText = current.join(', ')
+}
+
+async function loadKnowledgeDocuments() {
+  knowledgeLoadingDocs.value = true
+  knowledgeError.value = ''
+  try {
+    knowledgeDocuments.value = await listKnowledgeDocuments(knowledgeWorkspaceId.value || undefined)
+  } catch (err) {
+    knowledgeError.value = '加载文档列表失败：' + (err?.response?.data?.detail || err.message)
+    knowledgeDocuments.value = []
+  } finally {
+    knowledgeLoadingDocs.value = false
+  }
+}
+
+async function importKnowledgeDoc() {
+  if (!knowledgeNewTitle.value || !knowledgeNewContent.value.trim()) return
+  if (knowledgeImporting.value) return
+  knowledgeImporting.value = true
+  isKnowledgeBusy.value = true
+  knowledgeImportStatus.value = ''
+  knowledgeImportSuccess.value = false
+  knowledgeError.value = ''
+  try {
+    await createKnowledgeDocument({
+      title: knowledgeNewTitle.value,
+      content: knowledgeNewContent.value,
+      source_type: 'manual'
+    }, knowledgeWorkspaceId.value || undefined)
+    const successTitle = knowledgeNewTitle.value
+    knowledgeImportStatus.value = '✓ 导入成功：' + successTitle
+    knowledgeImportSuccess.value = true
+    knowledgeNewTitle.value = ''
+    knowledgeNewContent.value = ''
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => {
+      knowledgeImportStatus.value = ''
+      knowledgeImportSuccess.value = false
+    }, 5000)
+  } catch (err) {
+    knowledgeError.value = '导入失败：' + (err?.response?.data?.detail || err.message)
+    knowledgeImportStatus.value = ''
+    knowledgeImportSuccess.value = false
+  } finally {
+    knowledgeImporting.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+// 任务包 11：文件上传导入知识库
+function triggerKnowledgeFilePick() {
+  if (knowledgeUploading.value) return
+  knowledgeFileInput.value?.click()
+}
+
+async function onKnowledgeFileSelected(event) {
+  const file = event.target.files?.[0]
+  // 重置 input value 以便重复选择同一文件
+  event.target.value = ''
+  if (!file) return
+  await uploadKnowledgeDoc(file)
+}
+
+async function uploadKnowledgeDoc(file) {
+  if (knowledgeUploading.value) return
+  knowledgeUploading.value = true
+  isKnowledgeBusy.value = true
+  knowledgeUploadStatus.value = ''
+  knowledgeUploadSuccess.value = false
+  knowledgeUploadError.value = ''
+  knowledgeError.value = ''
+  try {
+    const result = await uploadKnowledgeFile(file, { workspaceId: knowledgeWorkspaceId.value || undefined })
+    const warnText = result.warnings && result.warnings.length ? '（' + result.warnings.join('；') + '）' : ''
+    knowledgeUploadStatus.value = '✓ 上传成功：' + result.title + warnText
+    knowledgeUploadSuccess.value = true
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => {
+      knowledgeUploadStatus.value = ''
+      knowledgeUploadSuccess.value = false
+    }, 5000)
+  } catch (err) {
+    const detail = err?.response?.data?.detail || err.message
+    knowledgeUploadError.value = '上传失败：' + detail
+    knowledgeUploadStatus.value = ''
+    knowledgeUploadSuccess.value = false
+  } finally {
+    knowledgeUploading.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+function triggerKnowledgeMediaPick() {
+  if (knowledgeMediaUploading.value) return
+  knowledgeMediaInput.value?.click()
+}
+
+async function onKnowledgeMediaSelected(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  await uploadKnowledgeMediaDoc(file)
+}
+
+async function uploadKnowledgeMediaDoc(file) {
+  if (knowledgeMediaUploading.value) return
+  knowledgeMediaUploading.value = true
+  isKnowledgeBusy.value = true
+  knowledgeMediaStatus.value = ''
+  knowledgeMediaSuccess.value = false
+  knowledgeMediaError.value = ''
+  knowledgeError.value = ''
+  try {
+    const result = await uploadKnowledgeMedia(file, { workspaceId: knowledgeWorkspaceId.value || undefined })
+    const statusLabel = transcriptionStatusLabel(result.transcription_status)
+    knowledgeMediaStatus.value = `✓ ${result.title}：${statusLabel}。${result.message || ''}`.trim()
+    knowledgeMediaSuccess.value = result.transcription_status === 'completed'
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => {
+      knowledgeMediaStatus.value = ''
+      knowledgeMediaSuccess.value = false
+    }, 8000)
+  } catch (err) {
+    const detail = err?.response?.data?.detail || err.message
+    knowledgeMediaError.value = '音视频上传失败：' + detail
+    knowledgeMediaStatus.value = ''
+    knowledgeMediaSuccess.value = false
+  } finally {
+    knowledgeMediaUploading.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+async function searchKnowledge() {
+  if (!knowledgeQuery.value) return
+  if (knowledgeSearching.value) return
+  knowledgeSearching.value = true
+  isKnowledgeBusy.value = true
+  knowledgeError.value = ''
+  try {
+    knowledgeRetrieveResult.value = await retrieveKnowledge(knowledgeQuery.value, 20, knowledgeWorkspaceId.value || undefined)
+    knowledgeHasSearched.value = true
+  } catch (err) {
+    knowledgeError.value = '检索失败：' + (err?.response?.data?.detail || err.message)
+    knowledgeRetrieveResult.value = null
+    knowledgeHasSearched.value = true
+  } finally {
+    knowledgeSearching.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+// ========== 知识库管理：详情 / 编辑 / 删除 / 重分类 ==========
+
+function _parseTagsText(text) {
+  // 支持中英文逗号、空格、分号分隔
+  return String(text || '')
+    .split(/[\s,，;；]+/)
+    .map(t => t.trim())
+    .filter(Boolean)
+}
+
+async function openKnowledgeDetail(doc) {
+  knowledgeDetailLoading.value = true
+  knowledgeEditing.value = false
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+  try {
+    knowledgeDetail.value = await getKnowledgeDocumentDetail(doc.document_id, knowledgeWorkspaceId.value || undefined)
+  } catch (err) {
+    knowledgeManageError.value = '加载详情失败：' + (err?.response?.data?.detail || err.message)
+    knowledgeDetail.value = null
+  } finally {
+    knowledgeDetailLoading.value = false
+  }
+}
+
+async function openKnowledgeEdit(doc) {
+  await openKnowledgeDetail(doc)
+  startKnowledgeEdit()
+}
+
+function closeKnowledgeDetail() {
+  knowledgeDetail.value = null
+  knowledgeEditing.value = false
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+}
+
+function startKnowledgeEdit() {
+  if (!knowledgeDetail.value) return
+  knowledgeEditForm.title = knowledgeDetail.value.title || ''
+  knowledgeEditForm.category = knowledgeDetail.value.category || ''
+  knowledgeEditForm.tagsText = (knowledgeDetail.value.tags || []).join(', ')
+  knowledgeEditing.value = true
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+}
+
+function cancelKnowledgeEdit() {
+  knowledgeEditing.value = false
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+}
+
+async function saveKnowledgeEdit() {
+  if (!knowledgeDetail.value) return
+  if (knowledgeSaving.value) return
+  const title = knowledgeEditForm.title.trim()
+  if (!title) {
+    knowledgeManageError.value = '标题不能为空'
+    return
+  }
+  knowledgeSaving.value = true
+  isKnowledgeBusy.value = true
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+  try {
+    const payload = {
+      title,
+      category: knowledgeEditForm.category.trim(),
+      tags: _parseTagsText(knowledgeEditForm.tagsText)
+    }
+    await updateKnowledgeDocument(knowledgeDetail.value.document_id, payload, knowledgeWorkspaceId.value || undefined)
+    knowledgeManageStatus.value = '✓ 保存成功'
+    knowledgeEditing.value = false
+    // 刷新详情 + 列表
+    knowledgeDetail.value = await getKnowledgeDocumentDetail(knowledgeDetail.value.document_id, knowledgeWorkspaceId.value || undefined)
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => { knowledgeManageStatus.value = '' }, 4000)
+  } catch (err) {
+    knowledgeManageError.value = '保存失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    knowledgeSaving.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+async function deleteKnowledgeDoc(doc) {
+  if (knowledgeDeleting.value) return
+  const ok = window.confirm(`确认删除文档「${doc.title}」？\n删除后无法恢复，该文档的切片也会一并删除。`)
+  if (!ok) return
+  knowledgeDeleting.value = true
+  isKnowledgeBusy.value = true
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+  try {
+    await deleteKnowledgeDocument(doc.document_id, knowledgeWorkspaceId.value || undefined)
+    knowledgeManageStatus.value = '✓ 已删除：' + doc.title
+    // 若当前详情是被删除文档，关闭详情
+    if (knowledgeDetail.value && knowledgeDetail.value.document_id === doc.document_id) {
+      knowledgeDetail.value = null
+      knowledgeEditing.value = false
+    }
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => { knowledgeManageStatus.value = '' }, 4000)
+  } catch (err) {
+    knowledgeManageError.value = '删除失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    knowledgeDeleting.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+async function reclassifyKnowledgeDoc(doc) {
+  if (knowledgeReclassifying.value) return
+  const ok = window.confirm(`确认对文档「${doc.title}」重新自动分类？\n这会覆盖当前的手动分类和标签。`)
+  if (!ok) return
+  knowledgeReclassifying.value = true
+  isKnowledgeBusy.value = true
+  knowledgeManageError.value = ''
+  knowledgeManageStatus.value = ''
+  try {
+    const res = await reclassifyKnowledgeDocument(doc.document_id, knowledgeWorkspaceId.value || undefined)
+    knowledgeManageStatus.value = `✓ 重新分类完成：${res.category} / ${(res.tags || []).join('、') || '无标签'}`
+    // 刷新详情 + 列表
+    if (knowledgeDetail.value && knowledgeDetail.value.document_id === doc.document_id) {
+      knowledgeDetail.value = await getKnowledgeDocumentDetail(doc.document_id, knowledgeWorkspaceId.value || undefined)
+    }
+    await loadKnowledgeDocuments()
+    loadKnowledgeSummary()
+    if (_knowledgeSuccessTimer) clearTimeout(_knowledgeSuccessTimer)
+    _knowledgeSuccessTimer = setTimeout(() => { knowledgeManageStatus.value = '' }, 5000)
+  } catch (err) {
+    knowledgeManageError.value = '重新分类失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    knowledgeReclassifying.value = false
+    isKnowledgeBusy.value = false
+  }
+}
+
+const knowledgeGenConfirmLabel = computed(() => {
+  if (knowledgeRetrieveResult.value && knowledgeRetrieveResult.value.results.length) {
+    return '已命中 ' + knowledgeRetrieveResult.value.total + ' 条'
+  }
+  return '暂无命中'
+})
+
+const knowledgeGenConfirmClass = computed(() => {
+  if (knowledgeRetrieveResult.value && knowledgeRetrieveResult.value.results.length) {
+    return 'confirmed'
+  }
+  return 'pending'
+})
+
+const knowledgeActiveTabInfo = computed(() => knowledgeTabs.find(tab => tab.id === knowledgeActiveTab.value) || knowledgeTabs[0])
+const knowledgeLayerCards = computed(() => {
+  const fallback = [
+    { order: 1, name: '原始资料层', current_status: 'implemented', description: '保存用户上传或粘贴的业务资料，自动分类、打标签并生成切片。' },
+    { order: 2, name: '结构化知识层', current_status: 'implemented', description: '把资料整理成商品信息、卖点、客服 FAQ、平台规则等业务对象。' },
+    { order: 3, name: 'AI 检索层', current_status: 'implemented', description: '用本地检索和打分把知识命中结果提供给 Agent。' },
+    { order: 4, name: '员工使用记录层', current_status: 'implemented', description: '记录员工如何检索、引用、反馈知识资料。' },
+    { order: 5, name: 'Agent 优化层', current_status: 'implemented', description: '基于使用记录生成优化建议，由管理员确认后应用并支持回滚。' },
+  ]
+  return (knowledgeLayers.value && knowledgeLayers.value.length ? knowledgeLayers.value : fallback).map((layer, index) => ({
+    order: layer.order || index + 1,
+    name: layer.name || layer.title || `第 ${index + 1} 层`,
+    description: layer.description || layer.user_visible_summary || layer.summary || '',
+    status: layer.current_status || layer.status || 'implemented',
+  }))
+})
+const structuredTypeOptions = [
+  { value: '', label: '全部类型' },
+  { value: '商品信息', label: '商品信息' },
+  { value: '卖点', label: '卖点' },
+  { value: '客服 FAQ', label: '客服 FAQ' },
+  { value: '平台规则', label: '平台规则' },
+  { value: '品牌调性', label: '品牌调性' },
+  { value: '爆款案例', label: '爆款案例' },
+  { value: '设计规范', label: '设计规范' },
+  { value: '产品', label: '产品' },
+  { value: '客户', label: '客户' },
+  { value: '竞品', label: '竞品' },
+  { value: '行业', label: '行业' },
+  { value: '其他', label: '其他' },
+]
+const visibleStructuredEntities = computed(() => {
+  const filter = structuredEntityTypeFilter.value
+  if (!filter) return structuredEntities.value
+  return structuredEntities.value.filter(item => knowledgeEntityType(item) === filter)
+})
+const knowledgeWorkspaceLabel = computed(() => knowledgeWorkspaceId.value || 'default')
+const recentKnowledgeDocuments = computed(() => {
+  return [...knowledgeDocuments.value]
+    .sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')))
+    .slice(0, 6)
+})
+const knowledgeStatusCards = computed(() => [
+  { label: '原始资料', value: `${knowledgeDocuments.value.length} 篇`, ready: true },
+  { label: '结构化知识', value: `${structuredEntities.value.length} 条`, ready: true },
+  { label: 'AI 检索', value: knowledgeRetrieveResult.value ? `${knowledgeRetrieveResult.value.total} 命中` : '可检索', ready: true },
+  { label: '使用记录', value: usageStats.value ? `${usageStats.value.total_records || 0} 条` : `${usageRecords.value.length} 条`, ready: true },
+  { label: 'Agent 优化', value: `${optimizationSuggestions.value.length} 条建议`, ready: true },
+])
+const customerKnowledgeStatusCards = computed(() => [
+  {
+    label: '资料总数',
+    value: `${knowledgeDocuments.value.length}`,
+    note: '已入库资料',
+  },
+  {
+    label: '已整理',
+    value: `${knowledgeDocuments.value.filter(doc => documentReadyClass(doc) === 'ok').length}`,
+    note: 'AI 可直接引用',
+  },
+  {
+    label: '待完善',
+    value: `${knowledgeDocuments.value.filter(doc => documentReadyClass(doc) === 'warning').length}`,
+    note: '建议补充信息',
+  },
+  {
+    label: 'AI 可用',
+    value: knowledgeDocuments.value.length ? '已建立' : '等待资料',
+    note: `${structuredEntities.value.length || 0} 条业务知识`,
+  },
+])
+
+function switchKnowledgeTab(tabId) {
+  knowledgeActiveTab.value = tabId
+  if (tabId === 'raw') {
+    if (!knowledgeDocuments.value.length) loadKnowledgeDocuments()
+  } else if (tabId === 'structured') {
+    loadStructuredKnowledge()
+  } else if (tabId === 'usage') {
+    loadUsageLayer()
+  } else if (tabId === 'optimization') {
+    loadOptimizationLayer()
+  } else if (tabId === 'settings') {
+    loadKnowledgeLayersInfo()
+  }
+}
+
+async function openKnowledgeAdvanced() {
+  knowledgeViewMode.value = 'advanced'
+  if (!knowledgeActiveTab.value) knowledgeActiveTab.value = 'raw'
+  await switchKnowledgeTab(knowledgeActiveTab.value || 'raw')
+}
+
+function returnKnowledgeCustomerView() {
+  knowledgeViewMode.value = 'simple'
+}
+
+function focusKnowledgeUpload() {
+  knowledgeViewMode.value = 'simple'
+  requestAnimationFrame(() => {
+    const uploadCard = document.getElementById('knowledge-upload-card')
+    uploadCard?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+async function loadKnowledgeSummary() {
+  await Promise.allSettled([
+    loadStructuredKnowledge(),
+    loadUsageLayer(),
+    loadOptimizationLayer(),
+  ])
+}
+
+async function loadKnowledgeLayersInfo() {
+  knowledgeLayersLoading.value = true
+  knowledgeLayersError.value = ''
+  try {
+    const data = await fetchKnowledgeLayers()
+    knowledgeLayers.value = data.layers || []
+  } catch (err) {
+    knowledgeLayersError.value = '加载五层状态失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    knowledgeLayersLoading.value = false
+  }
+}
+
+async function loadStructuredKnowledge() {
+  structuredEntitiesLoading.value = true
+  structuredEntitiesError.value = ''
+  try {
+    structuredEntities.value = await fetchEntities(knowledgeWorkspaceId.value || undefined, undefined)
+  } catch (err) {
+    structuredEntitiesError.value = '加载结构化知识失败：' + (err?.response?.data?.detail || err.message)
+    structuredEntities.value = []
+  } finally {
+    structuredEntitiesLoading.value = false
+  }
+}
+
+async function loadUsageLayer() {
+  usageLoading.value = true
+  usageError.value = ''
+  try {
+    const [records, stats] = await Promise.all([
+      fetchUsageRecords(knowledgeWorkspaceId.value || undefined, { limit: 20 }),
+      fetchUsageStats(knowledgeWorkspaceId.value || undefined),
+    ])
+    usageRecords.value = records || []
+    usageStats.value = stats || null
+  } catch (err) {
+    usageError.value = '加载使用记录失败：' + (err?.response?.data?.detail || err.message)
+    usageRecords.value = []
+    usageStats.value = null
+  } finally {
+    usageLoading.value = false
+  }
+}
+
+async function loadOptimizationLayer() {
+  optimizationLoading.value = true
+  optimizationError.value = ''
+  try {
+    const [suggestions, stats, overrides, changes] = await Promise.all([
+      fetchOptimizationSuggestions(knowledgeWorkspaceId.value || undefined, { limit: 20 }),
+      fetchOptimizationStats(knowledgeWorkspaceId.value || undefined),
+      fetchActiveOverrides(knowledgeWorkspaceId.value || undefined),
+      fetchAppliedChanges(knowledgeWorkspaceId.value || undefined, 10),
+    ])
+    optimizationSuggestions.value = suggestions || []
+    optimizationStats.value = stats || null
+    activeOverrides.value = overrides || []
+    appliedChanges.value = changes || []
+  } catch (err) {
+    optimizationError.value = '加载 Agent 优化层失败：' + (err?.response?.data?.detail || err.message)
+    optimizationSuggestions.value = []
+    optimizationStats.value = null
+    activeOverrides.value = []
+    appliedChanges.value = []
+  } finally {
+    optimizationLoading.value = false
+  }
+}
+
+async function generateKnowledgeOptimizationSuggestions() {
+  if (optimizationLoading.value) return
+  optimizationLoading.value = true
+  optimizationError.value = ''
+  optimizationStatus.value = ''
+  try {
+    const result = await generateOptimizationSuggestions(knowledgeWorkspaceId.value || undefined)
+    optimizationStatus.value = `已生成 ${result.count || 0} 条建议`
+    await loadOptimizationLayer()
+  } catch (err) {
+    optimizationError.value = '生成优化建议失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    optimizationLoading.value = false
+  }
+}
+
+async function reviewKnowledgeOptimization(suggestion, decision) {
+  if (!suggestion?.suggestion_id || optimizationActingId.value) return
+  optimizationActingId.value = suggestion.suggestion_id
+  optimizationError.value = ''
+  optimizationStatus.value = ''
+  try {
+    await reviewOptimizationSuggestion(
+      suggestion.suggestion_id,
+      { decision, admin_note: decision === 'approved' ? '前端训练台确认采纳' : '前端训练台确认忽略' },
+      knowledgeWorkspaceId.value || undefined
+    )
+    optimizationStatus.value = decision === 'approved' ? '建议已采纳，等待应用' : '建议已忽略'
+    await loadOptimizationLayer()
+  } catch (err) {
+    optimizationError.value = '审核建议失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    optimizationActingId.value = ''
+  }
+}
+
+async function applyKnowledgeOptimization(suggestion) {
+  if (!suggestion?.suggestion_id || optimizationActingId.value) return
+  const ok = window.confirm('应用建议会写入本地 active_overrides，但不会调用真实模型，也不会自动发布。是否继续？')
+  if (!ok) return
+  optimizationActingId.value = suggestion.suggestion_id
+  optimizationError.value = ''
+  optimizationStatus.value = ''
+  try {
+    await applyOptimizationSuggestion(
+      suggestion.suggestion_id,
+      { source: 'guga-os-preview', title: suggestion.title || '', applied_by: 'local_admin' },
+      knowledgeWorkspaceId.value || undefined
+    )
+    optimizationStatus.value = '建议已应用到本地 active_overrides'
+    await loadOptimizationLayer()
+  } catch (err) {
+    optimizationError.value = '应用建议失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    optimizationActingId.value = ''
+  }
+}
+
+async function revertKnowledgeOptimization(suggestion) {
+  if (!suggestion?.suggestion_id || optimizationActingId.value) return
+  const ok = window.confirm('回滚会停用对应 override，并保留本地变更日志。是否继续？')
+  if (!ok) return
+  optimizationActingId.value = suggestion.suggestion_id
+  optimizationError.value = ''
+  optimizationStatus.value = ''
+  try {
+    await revertOptimizationSuggestion(
+      suggestion.suggestion_id,
+      '管理员在前端训练台回滚',
+      knowledgeWorkspaceId.value || undefined
+    )
+    optimizationStatus.value = '已回滚对应 active_override'
+    await loadOptimizationLayer()
+  } catch (err) {
+    optimizationError.value = '回滚建议失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    optimizationActingId.value = ''
+  }
+}
+
+async function exportKnowledgeData() {
+  if (knowledgeExportLoading.value) return
+  knowledgeExportLoading.value = true
+  knowledgeExportError.value = ''
+  knowledgeExportStatus.value = ''
+  try {
+    const data = await exportKnowledgeWorkspace(knowledgeWorkspaceId.value || undefined)
+    const docCount = (data.documents || []).length
+    const chunkCount = (data.chunks || []).length
+    knowledgeExportStatus.value = `已读取导出数据：${docCount} 篇文档 / ${chunkCount} 个切片`
+  } catch (err) {
+    knowledgeExportError.value = '导出失败：' + (err?.response?.data?.detail || err.message)
+  } finally {
+    knowledgeExportLoading.value = false
+  }
+}
+
+function knowledgeEntityType(entity) {
+  return entity?.type || entity?.entity_type || '其他'
+}
+
+function knowledgeEntitySummary(entity) {
+  const attrs = entity?.attributes || {}
+  return attrs.summary || attrs.description || attrs.content || attrs.text || attrs.value || '暂无摘要。'
+}
+
+function knowledgeEntityTags(entity) {
+  const attrs = entity?.attributes || {}
+  if (Array.isArray(attrs.tags)) return attrs.tags
+  if (typeof attrs.tags === 'string') return _parseTagsText(attrs.tags)
+  return []
+}
+
+function knowledgeEntitySource(entity) {
+  const ids = entity?.source_document_ids || []
+  if (!ids.length) return '未关联来源文档'
+  return ids.slice(0, 2).join('、') + (ids.length > 2 ? ` 等 ${ids.length} 个` : '')
+}
+
+function documentReadyLabel(doc) {
+  if (doc?.is_hidden || doc?.status === 'hidden') return '已隐藏'
+  if (doc?.quality_status === 'warning') return '待完善'
+  return '已整理'
+}
+
+function documentReadyClass(doc) {
+  if (doc?.is_hidden || doc?.status === 'hidden') return 'hidden'
+  if (doc?.quality_status === 'warning') return 'warning'
+  return 'ok'
+}
+
+function visibleDocTags(doc) {
+  return Array.isArray(doc?.tags) ? doc.tags.slice(0, 5) : []
+}
+
+function hiddenDocTagCount(doc) {
+  return Math.max((Array.isArray(doc?.tags) ? doc.tags.length : 0) - 5, 0)
+}
+
+function documentMetaLine(doc) {
+  const parts = [documentSourceLabel(doc)]
+  if (doc?.transcription_status) parts.push(transcriptionStatusLabel(doc.transcription_status))
+  if (Number.isFinite(Number(doc?.char_count)) && Number(doc.char_count) > 0) parts.push(`${doc.char_count} 字`)
+  if (Number.isFinite(Number(doc?.chunk_count)) && Number(doc.chunk_count) > 0) parts.push(`${doc.chunk_count} 个切片`)
+  return parts.filter(Boolean).join(' · ')
+}
+
+function documentSourceLabel(doc) {
+  if (doc?.source_type === 'audio') return doc.original_file_name ? `音频资料：${doc.original_file_name}` : '音频资料'
+  if (doc?.source_type === 'video') return doc.original_file_name ? `视频资料：${doc.original_file_name}` : '视频资料'
+  if (doc?.source_filename) return doc.source_filename
+  if (doc?.source_type === 'file_upload') return '文件上传'
+  if (doc?.source_type === 'manual') return '手动导入'
+  return doc?.source_type || '资料'
+}
+
+function transcriptionStatusLabel(status) {
+  const map = {
+    pending: '等待转写',
+    completed: '转写完成',
+    failed: '转写失败',
+    not_configured: '未配置本地转写工具'
+  }
+  return map[status] || status || ''
+}
+
+function formatUsageKnowledgeCount(record) {
+  if (Array.isArray(record?.knowledge_hits)) return record.knowledge_hits.length
+  if (Array.isArray(record?.knowledge_chunks)) return record.knowledge_chunks.length
+  return record?.knowledge_chunk ? 1 : 0
+}
+
+function actionDisplayLabel(action) {
+  const value = String(action || '')
+  const map = {
+    generate_content: '生成内容',
+    retrieve_knowledge: '检索资料',
+    cite_knowledge: '引用知识点',
+    feedback: '反馈评分',
+    other: '其他',
+  }
+  return map[value] || value || '未记录'
+}
+
+function suggestionDisplayType(type) {
+  const map = {
+    prompt_adjust: 'Prompt 调整',
+    retrieval_tweak: '检索策略调整',
+    content_gap: '知识缺口补充',
+    employee_coaching: '员工使用辅导',
+  }
+  return map[type] || type || '优化建议'
+}
+
+function suggestionStatusLabel(status) {
+  const map = {
+    pending: '待审核',
+    approved: '已采纳',
+    rejected: '已忽略',
+    applied: '已应用',
+  }
+  return map[status] || status || '未知'
+}
+
+function priorityDisplayLabel(priority) {
+  const map = { high: '高优先级', medium: '中优先级', low: '低优先级' }
+  return map[priority] || priority || '规则生成'
+}
+
+function evidenceSummary(evidence) {
+  if (!evidence) return '暂无证据摘要'
+  if (typeof evidence === 'string') return evidence
+  if (evidence.summary) return evidence.summary
+  if (evidence.reason) return evidence.reason
+  if (evidence.evidence_summary) return evidence.evidence_summary
+  const keys = Object.keys(evidence)
+  return keys.length ? keys.slice(0, 4).map(key => `${key}: ${JSON.stringify(evidence[key])}`).join('；') : '暂无证据摘要'
+}
+
 async function renameWorkflow(item) {
   if (!item?.threadId) return
   const nextTitle = window.prompt('给这条本地任务起一个好识别的名字：', item.title || '')
@@ -2275,6 +5033,72 @@ async function duplicateWorkflow(item) {
     await loadActiveOutput()
     await refreshList()
   })
+}
+
+async function copySelectedHistoryContent() {
+  const text = selectedHistoryCopyText.value
+  if (!text) {
+    historyCopyStatus.value = '这条记录没有可复制内容。'
+    return
+  }
+  try {
+    await copyText(text)
+    historyCopyStatus.value = '已复制全部内容。'
+  } catch (error) {
+    historyCopyStatus.value = '复制失败，请手动选中右侧内容复制。'
+  }
+}
+
+async function copyHistoryContentBlock(section) {
+  if (!section?.copyText) {
+    historyCopyStatus.value = '这部分没有可复制内容。'
+    return
+  }
+  try {
+    await copyText(section.copyText)
+    historyCopyStatus.value = `已复制${section.kicker}。`
+  } catch (error) {
+    historyCopyStatus.value = '复制失败，请手动选中内容复制。'
+  }
+}
+
+async function loadSelectedHistoryArtifacts() {
+  const selectedRefs = selectedHistoryRefs.value
+  const refsToLoad = [
+    selectedRefs.research_bundle_ref,
+    selectedRefs.article_ref,
+    selectedRefs.visual_plan_ref,
+    selectedRefs.generated_assets_ref,
+    selectedRefs.publish_package_ref,
+    ...Object.values(selectedRefs.platform_draft_refs || {}),
+  ].filter(Boolean)
+  if (!refsToLoad.length) {
+    historyDetailError.value = ''
+    return
+  }
+  historyDetailLoading.value = true
+  historyDetailError.value = ''
+  const failures = []
+  await Promise.all(refsToLoad.map(async (ref) => {
+    if (historyDetailArtifacts[ref]) return
+    try {
+      historyDetailArtifacts[ref] = { data: await getGugaArtifact(ref), error: '' }
+    } catch (error) {
+      historyDetailArtifacts[ref] = { data: null, error: '读取失败，但其他内容仍可查看。' }
+      failures.push(ref)
+    }
+  }))
+  historyDetailLoading.value = false
+  historyDetailError.value = failures.length ? `${failures.length} 个历史文件读取失败，但其他内容仍可查看。` : ''
+}
+
+async function continueSelectedHistoryTask() {
+  if (!selectedHistoryCard.value?.threadId) {
+    showProgressPanel()
+    return
+  }
+  await openThread(selectedHistoryCard.value.threadId)
+  showProgressPanel()
 }
 
 async function deleteWorkflow(item) {
@@ -2339,7 +5163,7 @@ async function startRealArticle() {
   realArticleError.value = ''
   await runApi(async () => {
     resetTask()
-    const data = await startRealGugaArticle(input, true)
+    const data = await startRealGugaArticle(input, true, { workspaceId: knowledgeWorkspaceId.value || undefined })
     applyWorkflowResponse(data)
     realArticleMetadata.value = data.writer_metadata || {}
     if (data.article_ref) {
@@ -2371,6 +5195,7 @@ async function startRealContentPackage() {
       confirmCost: true,
       targets: ['xiaohongshu', 'wechat', 'douyin', 'x-twitter'],
       generateCover: true,
+      workspaceId: knowledgeWorkspaceId.value || undefined,
     })
     applyWorkflowResponse(data)
     realArticleMetadata.value = data.writer_metadata || {}
@@ -2711,7 +5536,24 @@ async function copyActiveOutput() {
 async function copyText(text) {
   const value = String(text || '')
   if (!value) return
-  await navigator.clipboard?.writeText(value)
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value)
+      return
+    } catch (error) {
+      // 继续使用 textarea fallback；本地 http/headless 浏览器可能拒绝 Clipboard API。
+    }
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = value
+  textarea.setAttribute('readonly', 'readonly')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  document.body.appendChild(textarea)
+  textarea.select()
+  const ok = document.execCommand('copy')
+  document.body.removeChild(textarea)
+  if (!ok) throw new Error('copy failed')
 }
 
 async function refreshProviderModeStatus() {
@@ -2815,12 +5657,43 @@ function resetTask() {
   Object.keys(outputCache).forEach(key => delete outputCache[key])
 }
 
+function formatWriterUpstreamUnavailableMessage(rawText) {
+  const text = String(rawText || '').trim()
+  if (!text) return ''
+  const normalized = text.toLowerCase()
+  const isWriterUpstreamIssue = (
+    normalized.includes('claude writer upstream')
+    || normalized.includes('writer upstream')
+    || normalized.includes('provider_mode=error')
+    || normalized.includes('http 503')
+    || normalized.includes(' 503')
+  )
+  if (!isWriterUpstreamIssue) return ''
+  return [
+    '写稿模型上游暂时不可用，本次没有覆盖已有内容，也没有继续生成平台稿和封面。',
+    '可以稍后重试，或先查看历史记录中的完整内容包。',
+    text ? `技术细节：${text}` : '',
+  ].filter(Boolean).join(' ')
+}
+
 function formatApiError(error) {
   const detail = error?.response?.data?.detail
   if (detail) {
-    if (typeof detail === 'string') return detail
-    if (detail.user_message) return detail.user_message
+    if (typeof detail === 'string') {
+      return formatWriterUpstreamUnavailableMessage(detail) || detail
+    }
     const providerError = detail.writer_metadata?.provider_error
+    const upstreamMessage = [
+      detail.user_message,
+      detail.message,
+      detail.error,
+      providerError,
+      detail.provider_error?.message,
+      detail.provider_error?.response_text_preview,
+    ].filter(Boolean).join(' ')
+    const friendlyUpstreamMessage = formatWriterUpstreamUnavailableMessage(upstreamMessage)
+    if (friendlyUpstreamMessage) return friendlyUpstreamMessage
+    if (detail.user_message) return detail.user_message
     if (detail.message === 'Cover revision failed; original visual plan was not changed') {
       return [
         '封面图片修改失败，原来的封面方案没有被覆盖。',
@@ -2837,9 +5710,10 @@ function formatApiError(error) {
     }
     if (detail.message === 'Sonnet real article generation did not produce a real article') {
       return [
-        'Sonnet 上游在生成主稿时断开了连接，本次没有拿到可用主稿。',
+        '写稿模型上游暂时不可用，本次没有覆盖已有内容。',
         detail.stopped_before_platforms ? '系统已停止后续平台稿和封面调用，避免继续消耗额度。' : '',
-        providerError ? `上游错误：${providerError}` : '',
+        '可以稍后重试，或先查看历史记录中的完整内容包。',
+        providerError ? `技术细节：${providerError}` : '',
       ].filter(Boolean).join(' ')
     }
     if (detail.message) return String(detail.message)
@@ -2849,7 +5723,7 @@ function formatApiError(error) {
   if (error?.message === 'Network Error' || error?.code === 'ERR_NETWORK') {
     return '无法连接后端。请先启动 FastAPI，推荐端口 8201。'
   }
-  return error?.message || '未知 API 错误'
+  return formatWriterUpstreamUnavailableMessage(error?.message) || error?.message || '未知 API 错误'
 }
 
 function formatCoverRevisionError(error) {
@@ -3176,6 +6050,399 @@ onMounted(() => {
   font-size: 13px;
 }
 
+.agent-settings-workspace {
+  min-height: calc(100vh - 100px);
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fbfaf5 0%, #f1eee5 100%);
+  box-shadow: var(--shadow);
+  padding: 18px;
+  overflow: hidden;
+}
+
+.workspace-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffdf7;
+  color: var(--strong);
+  padding: 16px 18px;
+}
+
+.workspace-kicker,
+.agent-settings-form-head span,
+.agent-settings-list-head span,
+.agent-settings-summary-card span,
+.agent-settings-summary-grid span,
+.agent-settings-card-head span {
+  display: block;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.workspace-page-header h2 {
+  margin: 4px 0 0;
+  color: var(--strong);
+  font-size: clamp(20px, 2vw, 24px);
+  line-height: 1.22;
+}
+
+.workspace-page-header p {
+  max-width: 720px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.workspace-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-settings-status-strip {
+  min-width: 0;
+}
+
+.agent-settings-status-strip span {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3ead7;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.agent-settings-alert {
+  margin: 0;
+}
+
+.agent-settings-layout {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(190px, 230px) minmax(520px, 1fr) minmax(260px, 320px);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.agent-settings-agent-list,
+.agent-settings-form-shell,
+.agent-settings-summary-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffdf6;
+  padding: 14px;
+  overflow: auto;
+}
+
+.agent-settings-agent-list,
+.agent-settings-summary-panel {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.agent-settings-list-head strong,
+.agent-settings-form-head strong,
+.agent-settings-summary-card strong,
+.agent-settings-summary-grid strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--strong);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.agent-settings-agent-item {
+  width: 100%;
+  display: grid;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfaf5;
+  color: var(--strong);
+  padding: 11px;
+  text-align: left;
+}
+
+.agent-settings-agent-item.active {
+  border-color: rgba(178, 132, 55, 0.5);
+  background: #fff8e6;
+}
+
+.agent-settings-agent-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.agent-settings-agent-item strong {
+  font-size: 13px;
+}
+
+.agent-settings-agent-item small,
+.agent-settings-list-note p,
+.agent-settings-form-head p,
+.agent-settings-summary-card p,
+.agent-settings-card-head small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.agent-settings-list-note {
+  border: 1px dashed rgba(42, 40, 34, 0.16);
+  border-radius: 10px;
+  background: #f8f4ea;
+  padding: 11px;
+}
+
+.agent-settings-list-note strong {
+  color: var(--strong);
+  font-size: 13px;
+}
+
+.agent-settings-preset-box {
+  display: grid;
+  gap: 7px;
+}
+
+.agent-settings-list-head.compact {
+  display: grid;
+  gap: 2px;
+}
+
+.agent-settings-preset-note,
+.agent-settings-reset-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-settings-preset-item {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(42, 40, 34, 0.14);
+  border-radius: 11px;
+  background: #fbfaf5;
+  padding: 10px 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.agent-settings-preset-item:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(178, 132, 55, 0.38);
+  background: #fff9ea;
+}
+
+.agent-settings-preset-item.active {
+  border-color: rgba(178, 132, 55, 0.62);
+  background: #fff4d8;
+  box-shadow: inset 3px 0 0 rgba(178, 132, 55, 0.72);
+}
+
+.agent-settings-preset-item:disabled {
+  cursor: wait;
+  opacity: 0.76;
+}
+
+.agent-settings-preset-item span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--strong);
+}
+
+.agent-settings-preset-item span strong {
+  margin: 0;
+  color: var(--strong);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.agent-settings-preset-item > strong {
+  color: #6c5a36;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.agent-settings-preset-item small {
+  color: #6c5a36;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.agent-settings-preset-item em {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(178, 132, 55, 0.14);
+  color: #7a5a1f;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.agent-settings-form-shell {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 14px;
+}
+
+.agent-settings-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.agent-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agent-settings-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfaf5;
+  padding: 13px;
+}
+
+.agent-settings-card.wide {
+  grid-column: 1 / -1;
+}
+
+.agent-settings-grid > .agent-settings-card:not(.prompt-total-card):not(.knowledge-policy-card) {
+  display: none;
+}
+
+.prompt-total-card {
+  border-color: rgba(178, 132, 55, 0.26);
+  background: linear-gradient(180deg, #fffdf8 0%, #fbfaf5 100%);
+}
+
+.prompt-total-card textarea {
+  min-height: 300px;
+  font-size: 13px;
+  line-height: 1.72;
+}
+
+.knowledge-policy-card {
+  grid-column: 1 / -1;
+}
+
+.agent-visual-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.visual-rules-card textarea {
+  min-height: 88px;
+}
+
+.agent-settings-card label {
+  display: grid;
+  gap: 6px;
+  color: var(--strong);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.agent-settings-card input,
+.agent-settings-card select,
+.agent-settings-card textarea {
+  width: 100%;
+  border: 1px solid rgba(42, 40, 34, 0.16);
+  border-radius: 9px;
+  background: #fffef9;
+  color: var(--strong);
+  font: inherit;
+  font-size: 13px;
+  padding: 10px 11px;
+  outline: none;
+}
+
+.agent-settings-card textarea {
+  min-height: 118px;
+  resize: vertical;
+}
+
+.agent-settings-card input:focus,
+.agent-settings-card select:focus,
+.agent-settings-card textarea:focus {
+  border-color: rgba(178, 132, 55, 0.65);
+  box-shadow: 0 0 0 3px rgba(178, 132, 55, 0.12);
+}
+
+.agent-settings-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-settings-summary-card,
+.agent-settings-summary-grid > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfaf5;
+  padding: 12px;
+}
+
+.agent-settings-summary-card.primary {
+  border-color: rgba(178, 132, 55, 0.45);
+  background: #fff8e6;
+}
+
+.agent-settings-summary-card p {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.agent-settings-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.agent-settings-summary-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-settings-summary-actions .primary-button,
+.agent-settings-summary-actions .ghost-button {
+  width: 100%;
+  justify-content: center;
+}
+
+.agent-settings-boundary {
+  margin-top: 0;
+}
+
 .studio-grid {
   height: calc(100vh - 100px);
   min-height: 650px;
@@ -3341,6 +6608,610 @@ onMounted(() => {
 .progress-summary strong {
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+
+.history-workspace {
+  min-height: calc(100vh - 100px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 10px;
+  border: 1px solid var(--strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 14px;
+}
+
+.history-workspace-header {
+  margin-bottom: 2px;
+}
+
+.history-section-head span,
+.history-filter-card span,
+.history-detail-card span,
+.history-search-label {
+  display: block;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.history-mini-summary {
+  display: block;
+  margin-top: 7px;
+  color: #787c72;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.history-header-actions {
+  flex-shrink: 0;
+}
+
+.history-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.history-overview-card {
+  min-height: 82px;
+  display: grid;
+  align-content: space-between;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 12px;
+}
+
+.history-overview-card span,
+.history-overview-card small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.history-overview-card strong {
+  color: var(--strong);
+  font-size: 24px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.history-main-grid {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(430px, 1.35fr) minmax(310px, 0.9fr);
+  gap: 12px;
+}
+
+.history-browser-layout {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(320px, 0.36fr) minmax(560px, 1fr);
+  gap: 12px;
+}
+
+.history-task-sidebar,
+.history-content-preview {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffdf8;
+}
+
+.history-task-sidebar {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.history-content-preview {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px;
+  overflow: auto;
+}
+
+.history-sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.history-sidebar-head span {
+  display: block;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.history-sidebar-head strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--strong);
+  font-size: 16px;
+}
+
+.history-sidebar-head small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.history-browser-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.history-browser-list {
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.history-sidebar,
+.history-list-panel,
+.history-detail-panel {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffdf8;
+  padding: 12px;
+}
+
+.history-sidebar,
+.history-list-panel {
+  overflow: auto;
+}
+
+.history-detail-panel {
+  position: sticky;
+  top: 12px;
+  align-self: start;
+  max-height: calc(100vh - 260px);
+  overflow: auto;
+}
+
+.history-search-label {
+  color: var(--muted);
+}
+
+.history-search-label span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.history-search-label input {
+  margin-top: 6px;
+}
+
+.history-filter-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 10px;
+}
+
+.history-filter-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.history-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.history-section-head strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--strong);
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.history-section-head small {
+  max-width: 260px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+.history-task-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.history-task-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 10px;
+}
+
+.history-task-card:hover,
+.history-task-card.active {
+  border-color: rgba(36, 86, 198, 0.46);
+  background: #f3f7ff;
+  box-shadow: inset 3px 0 0 rgba(36, 86, 198, 0.58);
+}
+
+.history-task-card.archived {
+  background: #f4f1e9;
+}
+
+.history-task-main {
+  display: grid;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  box-shadow: none;
+}
+
+.history-task-main:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.history-task-topline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.history-task-topline strong {
+  min-width: 0;
+  color: var(--strong);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.history-task-topline span {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(36, 86, 198, 0.08);
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px 8px;
+}
+
+.history-task-main p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.history-task-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.history-task-meta small {
+  color: #787c72;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.history-task-actions,
+.history-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.history-task-actions button {
+  min-height: 28px;
+  border-color: var(--line);
+  background: #fffdf8;
+  color: var(--muted);
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.history-task-actions button.danger {
+  color: #a53b31;
+}
+
+.history-detail-card {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 11px;
+}
+
+.history-detail-card strong {
+  color: var(--strong);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.history-detail-card p,
+.history-detail-card small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.history-detail-actions {
+  margin-top: 10px;
+}
+
+.history-preview-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.history-preview-hero span,
+.history-content-section-head span {
+  display: block;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.history-preview-hero h3 {
+  margin-top: 4px;
+  color: var(--strong);
+  font-size: 22px;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.history-preview-hero p {
+  max-width: 760px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.62;
+}
+
+.history-preview-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.history-preview-meta span,
+.history-output-chips span {
+  border: 1px solid rgba(21, 23, 19, 0.1);
+  border-radius: 999px;
+  background: #fbfaf5;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 8px;
+}
+
+.history-copy-status {
+  border: 1px solid rgba(46, 118, 80, 0.22);
+  border-radius: 8px;
+  background: #f2f8f0;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.5;
+  padding: 9px 10px;
+}
+
+.history-copy-status.warning {
+  border-color: rgba(176, 115, 31, 0.24);
+  background: #fff7e8;
+  color: #8f5d12;
+}
+
+.history-content-tabs {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.history-content-tabs button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fbfaf5;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+  padding: 0 11px;
+}
+
+.history-content-tabs button.active,
+.history-content-tabs button:hover {
+  border-color: rgba(36, 86, 198, 0.45);
+  background: #eef4ff;
+  color: var(--blue);
+}
+
+.history-content-viewer-body {
+  display: grid;
+  gap: 12px;
+}
+
+.history-content-section {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 12px;
+}
+
+.history-content-section.main {
+  background: #fff;
+}
+
+.history-content-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-content-copy-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-content-section-head strong {
+  color: var(--strong);
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.history-content-body {
+  display: grid;
+  gap: 10px;
+  max-height: 420px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.history-full-text {
+  max-height: 680px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding-top: 10px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.78;
+}
+
+.full-content-block.main .history-full-text {
+  max-height: 780px;
+}
+
+.history-content-body p,
+.history-content-section > p,
+.history-knowledge-hit-list p {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.76;
+  overflow-wrap: anywhere;
+}
+
+.history-output-chips {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.history-knowledge-hit-list {
+  display: grid;
+  gap: 8px;
+}
+
+.history-knowledge-hit-list article {
+  border: 1px solid rgba(21, 23, 19, 0.1);
+  border-radius: 8px;
+  background: #fffdf8;
+  padding: 10px;
+}
+
+.history-knowledge-hit-list strong {
+  display: block;
+  color: var(--strong);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.history-preview-empty,
+.history-full-empty {
+  min-height: 320px;
+  align-content: center;
+}
+
+.history-empty-state {
+  display: grid;
+  place-items: start;
+  gap: 8px;
+  margin-top: 12px;
+  border: 1px dashed rgba(21, 23, 19, 0.18);
+  border-radius: 8px;
+  background: #fbfaf5;
+  padding: 18px;
+}
+
+.history-empty-state.compact {
+  padding: 14px;
+}
+
+.history-empty-state strong {
+  color: var(--strong);
+  font-size: 15px;
+}
+
+.history-empty-state p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .task-library {
@@ -5692,6 +9563,73 @@ button:disabled {
 }
 
 @media (max-width: 1180px) {
+  .agent-settings-workspace {
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .knowledge-workspace.simple {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "head"
+      "hero"
+      "status"
+      "import"
+      "search"
+      "list"
+      "detail"
+      "note";
+  }
+
+  .knowledge-customer-status {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .knowledge-workspace .knowledge-detail-panel,
+  .knowledge-workspace .customer-ai-note {
+    position: static;
+  }
+
+  .history-workspace {
+    min-height: auto;
+  }
+
+  .history-browser-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .history-task-sidebar {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .history-browser-list {
+    max-height: 520px;
+  }
+
+  .history-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-main-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .history-detail-panel {
+    position: static;
+    max-height: none;
+  }
+
+  .agent-settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-settings-agent-list,
+  .agent-settings-form-shell,
+  .agent-settings-summary-panel {
+    overflow: visible;
+  }
+
   .studio-grid {
     height: auto;
     grid-template-columns: 1fr;
@@ -5730,6 +9668,68 @@ button:disabled {
 
   .topbar-status {
     width: 100%;
+  }
+
+  .agent-settings-workspace {
+    padding: 12px;
+  }
+
+  .knowledge-workspace {
+    min-height: auto;
+    padding: 12px;
+  }
+
+  .workspace-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workspace-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .agent-settings-form-head,
+  .history-section-head,
+  .history-preview-hero,
+  .history-content-section-head {
+    flex-direction: column;
+  }
+
+  .history-overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .history-header-actions,
+  .history-preview-actions,
+  .history-task-topline,
+  .history-task-meta {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .history-browser-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-section-head small {
+    max-width: none;
+    text-align: left;
+  }
+
+  .history-content-section-head strong {
+    text-align: left;
+  }
+
+  .agent-settings-status-strip {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .agent-settings-grid,
+  .agent-settings-summary-grid,
+  .agent-visual-rules-grid {
+    grid-template-columns: 1fr;
   }
 
   .quality-cards,
@@ -5782,6 +9782,1194 @@ button:disabled {
 
   .hover-dock {
     display: none;
+  }
+}
+
+/* ============== 私有知识库面板 ============== */
+.knowledge-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 14px;
+}
+
+.knowledge-workspace {
+  min-height: calc(100vh - 100px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6f4ed;
+  box-shadow: var(--shadow);
+  padding: 16px;
+  overflow: auto;
+}
+
+.knowledge-workspace > .knowledge-head {
+  flex-shrink: 0;
+}
+
+.knowledge-head-actions {
+  flex-shrink: 0;
+}
+
+.knowledge-workspace > .knowledge-error {
+  align-self: stretch;
+}
+
+.knowledge-workspace > template {
+  display: contents;
+}
+
+.knowledge-workspace .knowledge-customer-hero {
+  grid-area: hero;
+}
+
+.knowledge-workspace .knowledge-customer-status {
+  grid-area: status;
+}
+
+.knowledge-workspace .customer-import {
+  grid-area: import;
+}
+
+.knowledge-workspace .knowledge-list-box {
+  grid-area: list;
+}
+
+.knowledge-workspace .customer-search {
+  grid-area: search;
+}
+
+.knowledge-workspace .knowledge-detail-panel {
+  grid-area: detail;
+}
+
+.knowledge-workspace .customer-ai-note {
+  grid-area: note;
+}
+
+.knowledge-workspace > template[v-if],
+.knowledge-workspace > .knowledge-customer-hero,
+.knowledge-workspace > .knowledge-customer-status,
+.knowledge-workspace > .customer-import,
+.knowledge-workspace > .knowledge-list-box,
+.knowledge-workspace > .knowledge-detail-panel,
+.knowledge-workspace > .customer-search,
+.knowledge-workspace > .customer-ai-note {
+  min-width: 0;
+}
+
+.knowledge-workspace.simple {
+  display: grid;
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  grid-template-areas:
+    "head head"
+    "status status"
+    "import list"
+    "search list"
+    "note list"
+    "detail detail";
+  align-items: start;
+  gap: 12px;
+}
+
+.knowledge-workspace.simple .knowledge-customer-hero {
+  display: none;
+}
+
+.knowledge-workspace > .knowledge-head {
+  grid-area: head;
+}
+
+.knowledge-workspace.advanced {
+  display: flex;
+}
+
+.knowledge-workspace .knowledge-system-hero {
+  width: 100%;
+}
+
+.knowledge-workspace .knowledge-layer-tabs {
+  width: 100%;
+}
+
+.knowledge-workspace .knowledge-layer-section,
+.knowledge-workspace > .knowledge-import-box,
+.knowledge-workspace > .knowledge-list-box,
+.knowledge-workspace > .knowledge-search-box,
+.knowledge-workspace > .knowledge-gen-confirm {
+  width: 100%;
+}
+
+.knowledge-workspace .knowledge-customer-hero,
+.knowledge-workspace .knowledge-status-card,
+.knowledge-workspace .knowledge-import-box,
+.knowledge-workspace .knowledge-list-box,
+.knowledge-workspace .knowledge-search-box,
+.knowledge-workspace .knowledge-gen-confirm,
+.knowledge-workspace .knowledge-detail-panel,
+.knowledge-workspace .knowledge-layer-section {
+  border-color: var(--line);
+  border-radius: 8px;
+  background: #fffdf6;
+}
+
+.knowledge-workspace .knowledge-doc-list,
+.knowledge-workspace .knowledge-hit-list {
+  max-height: none;
+}
+
+.knowledge-workspace .knowledge-detail-panel,
+.knowledge-workspace .customer-ai-note {
+  position: static;
+}
+
+.knowledge-workspace .knowledge-empty-state {
+  min-height: 120px;
+}
+
+.knowledge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.knowledge-head span {
+  font-size: 13px;
+  color: var(--text-secondary, #666);
+}
+.knowledge-head strong {
+  font-size: 14px;
+}
+.knowledge-system-hero {
+  border: 1px solid rgba(37, 117, 252, 0.22);
+  border-radius: 10px;
+  padding: 12px;
+  background: linear-gradient(135deg, rgba(37, 117, 252, 0.08), rgba(15, 23, 42, 0.03));
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.knowledge-customer-hero {
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  background: #fffdf7;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.knowledge-system-hero span,
+.knowledge-customer-hero span,
+.knowledge-section-head span {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+.knowledge-system-hero strong,
+.knowledge-customer-hero strong,
+.knowledge-section-head strong {
+  display: block;
+  font-size: 15px;
+  margin-top: 2px;
+}
+.knowledge-system-hero p,
+.knowledge-customer-hero p,
+.knowledge-section-head p,
+.knowledge-layer-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary, #666);
+  margin: 4px 0 0;
+}
+.knowledge-customer-status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.knowledge-status-card {
+  border: 1px solid var(--border-color, #e8e8e8);
+  border-radius: 8px;
+  min-height: 76px;
+  padding: 10px 12px;
+  background: var(--surface, #fff);
+}
+.knowledge-status-card span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+}
+.knowledge-status-card strong {
+  display: block;
+  font-size: 22px;
+  line-height: 1.15;
+  margin-top: 2px;
+}
+.knowledge-status-card small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+  margin-top: 2px;
+}
+.knowledge-system-hero small {
+  align-self: flex-start;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--accent, #2575fc);
+  background: rgba(37, 117, 252, 0.08);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+.knowledge-layer-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.knowledge-layer-tabs button {
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 8px;
+  padding: 8px 9px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #222);
+  cursor: pointer;
+  text-align: left;
+}
+.knowledge-layer-tabs button span {
+  display: block;
+  font-size: 10px;
+  color: var(--text-secondary, #888);
+  margin-bottom: 2px;
+}
+.knowledge-layer-tabs button strong {
+  font-size: 12px;
+}
+.knowledge-layer-tabs button.active {
+  border-color: var(--accent, #2575fc);
+  background: rgba(37, 117, 252, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(37, 117, 252, 0.12);
+}
+.knowledge-error {
+  color: #d33;
+  font-size: 12px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.knowledge-error-icon {
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.knowledge-retry-link {
+  background: none;
+  border: none;
+  color: #2575fc;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0 0 0 4px;
+}
+.knowledge-retry-link:hover {
+  color: #1a5fcc;
+}
+.knowledge-import-box,
+.knowledge-list-box,
+.knowledge-search-box,
+.knowledge-gen-confirm,
+.knowledge-layer-section {
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--surface-alt, #fafafa);
+}
+
+.knowledge-card-title-row,
+.knowledge-upload-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.knowledge-card-title-row label,
+.knowledge-upload-head label,
+.knowledge-import-box > label,
+.knowledge-search-box > label {
+  color: var(--strong);
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.knowledge-mode-pill {
+  flex: 0 0 auto;
+  border: 1px solid rgba(178, 132, 55, 0.28);
+  border-radius: 999px;
+  background: #fff7df;
+  color: #8a5d10;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.knowledge-upload-head small {
+  max-width: 230px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: right;
+}
+.knowledge-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.knowledge-section-actions,
+.knowledge-filter-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.knowledge-filter-row {
+  margin-bottom: 8px;
+}
+.knowledge-filter-row select {
+  width: 100%;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: var(--surface, #fff);
+}
+.knowledge-object-list,
+.knowledge-layer-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.knowledge-object-card {
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--surface, #fff);
+}
+.knowledge-object-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+.knowledge-object-head strong {
+  font-size: 13px;
+}
+.knowledge-object-card p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-primary, #333);
+}
+.knowledge-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+.knowledge-stat-grid div {
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface, #fff);
+}
+.knowledge-stat-grid span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+}
+.knowledge-stat-grid strong {
+  display: block;
+  font-size: 15px;
+  margin-top: 2px;
+}
+.knowledge-detail-facts.compact {
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 0;
+}
+.knowledge-boundary-box {
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f0fdf4;
+  margin-top: 8px;
+}
+.knowledge-boundary-box strong {
+  display: block;
+  font-size: 13px;
+  color: #166534;
+  margin-bottom: 6px;
+}
+.knowledge-boundary-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #166534;
+}
+.knowledge-import-box label,
+.knowledge-search-box label {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  display: block;
+  margin-bottom: 4px;
+}
+.knowledge-import-box input,
+.knowledge-import-box textarea,
+.knowledge-search-box input {
+  width: 100%;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+}
+.knowledge-import-box textarea {
+  resize: vertical;
+  font-family: inherit;
+}
+.knowledge-import-status {
+  font-size: 12px;
+  color: #2a7;
+  margin: 4px 0 0;
+  transition: opacity 0.3s;
+}
+.knowledge-import-status.success {
+  font-weight: 600;
+}
+.knowledge-hint {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  margin: 4px 0 0;
+}
+/* 任务包 11：文件上传区域样式 */
+.knowledge-upload-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-color, #e0e0e0);
+}
+.media-upload-box {
+  background: rgba(245, 158, 11, 0.04);
+  border-radius: 12px;
+  padding: 12px;
+}
+.knowledge-upload-box label {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  display: block;
+  margin-bottom: 6px;
+}
+.knowledge-file-input {
+  display: none;
+}
+.knowledge-source-file {
+  margin-left: 6px;
+  color: var(--text-secondary, #888);
+  font-size: 11px;
+}
+.knowledge-file-type-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-alt, #eef3fb);
+  color: #1a5fcc;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.knowledge-error {
+  font-size: 12px;
+  color: #d33;
+  margin: 4px 0 0;
+}
+.knowledge-error-icon {
+  margin-right: 4px;
+}
+.knowledge-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: knowledge-spin 0.6s linear infinite;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.knowledge-spinner.small {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+@keyframes knowledge-spin {
+  to { transform: rotate(360deg); }
+}
+.knowledge-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+.knowledge-skeleton-line {
+  height: 14px;
+  background: linear-gradient(90deg, #eee 25%, #f5f5f5 50%, #eee 75%);
+  background-size: 200% 100%;
+  animation: knowledge-shimmer 1.4s ease-in-out infinite;
+  border-radius: 4px;
+}
+.knowledge-skeleton-line.short {
+  width: 60%;
+}
+@keyframes knowledge-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.knowledge-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 8px;
+  text-align: center;
+}
+.knowledge-empty-state p {
+  font-size: 13px;
+  color: var(--text-secondary, #666);
+  margin: 0;
+}
+.knowledge-empty-state small {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+}
+.knowledge-empty-icon {
+  font-size: 24px;
+  opacity: 0.5;
+}
+.knowledge-search-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  padding: 8px 0;
+}
+.knowledge-list-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.knowledge-list-head span {
+  display: block;
+  color: var(--strong);
+  font-size: 15px;
+  font-weight: 900;
+}
+.knowledge-list-head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.knowledge-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.knowledge-doc-card {
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--surface, #fff);
+}
+.knowledge-doc-card strong {
+  color: var(--strong);
+  font-size: 14px;
+  line-height: 1.35;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knowledge-doc-card small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+}
+.knowledge-doc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.knowledge-tag {
+  font-size: 11px;
+  background: var(--tag-bg, #eef);
+  color: var(--tag-text, #448);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.knowledge-tag.muted {
+  background: #f0eee7;
+  color: var(--muted);
+}
+.knowledge-category-tag {
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent, #2575fc);
+  color: #fff;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.knowledge-quality-badge {
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.knowledge-quality-badge.warning {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+.knowledge-quality-badge.ok {
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #bbf7d0;
+}
+.knowledge-quality-badge.hidden {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+.customer-doc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.customer-doc-head strong {
+  flex: 1;
+  min-width: 0;
+}
+.customer-detail-content {
+  max-height: 220px;
+}
+.customer-ai-note,
+.customer-search,
+.customer-import {
+  border-left: 3px solid #2563eb;
+}
+.customer-import {
+  border-left-color: #22c55e;
+}
+.customer-search {
+  border-left-color: #b28437;
+}
+.customer-ai-note {
+  border-left-color: #2563eb;
+}
+.customer-hit-card .knowledge-hit-score,
+.customer-hit-card .knowledge-tag {
+  display: none;
+}
+.knowledge-doc-tag {
+  font-size: 11px;
+  background: var(--tag-bg, #eef);
+  color: var(--tag-text, #448);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* ===== 知识库管理：操作按钮 / 详情面板 / 编辑表单 ===== */
+.knowledge-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(42, 40, 34, 0.08);
+}
+.ghost-button.tiny,
+.primary-button.tiny {
+  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+.ghost-button.tiny.danger {
+  color: #c33;
+  border-color: #e5b5b5;
+}
+.ghost-button.tiny.danger:hover:not(:disabled) {
+  background: #fdeaea;
+  border-color: #c33;
+}
+.knowledge-spinner.tiny {
+  width: 10px;
+  height: 10px;
+  border-width: 2px;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+.knowledge-detail-panel {
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+.knowledge-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-color, #eee);
+}
+.knowledge-detail-head span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.knowledge-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.knowledge-detail-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  word-break: break-word;
+}
+.knowledge-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.knowledge-media-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 12px;
+  background: var(--surface-muted, #fafafa);
+}
+.knowledge-media-meta dt {
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+}
+.knowledge-media-meta dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-primary, #222);
+  word-break: break-word;
+}
+.knowledge-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 0;
+  border-top: 1px dashed var(--border-color, #eee);
+  border-bottom: 1px dashed var(--border-color, #eee);
+}
+.knowledge-detail-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.knowledge-detail-facts dt {
+  font-size: 10px;
+  color: var(--text-secondary, #999);
+}
+.knowledge-detail-facts dd {
+  font-size: 12px;
+  margin: 0;
+  color: var(--text-primary, #333);
+}
+.knowledge-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.knowledge-detail-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary, #666);
+}
+.knowledge-detail-content {
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+  background: var(--bg-muted, #f7f7f9);
+  border-radius: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color, #eee);
+}
+.knowledge-chunk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.knowledge-chunk-item {
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--surface, #fff);
+}
+.knowledge-chunk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.knowledge-chunk-head small {
+  font-size: 10px;
+  color: var(--text-secondary, #999);
+}
+.knowledge-category-tag.tiny {
+  font-size: 10px;
+  padding: 0 4px;
+}
+.knowledge-chunk-text {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.knowledge-chunk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.knowledge-asset-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-color, #eee);
+}
+.knowledge-asset-section:first-of-type {
+  border-top: none;
+  padding-top: 6px;
+}
+.knowledge-quality-ok {
+  font-size: 12px;
+  color: #16a34a;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.knowledge-quality-warnings {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 6px 10px 6px 28px;
+}
+.knowledge-quality-warnings li {
+  line-height: 1.6;
+}
+.knowledge-source-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.knowledge-source-badge:not(:empty) {
+  background: var(--bg-muted, #f0f0f0);
+  color: var(--text-secondary, #666);
+}
+.knowledge-reason-text {
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+  line-height: 1.5;
+}
+.knowledge-chunk-length {
+  font-size: 10px;
+  color: var(--text-secondary, #999);
+  margin-left: auto;
+}
+.knowledge-chunk-usage {
+  font-size: 10px;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.knowledge-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color, #eee);
+}
+
+.knowledge-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.knowledge-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #555);
+}
+.knowledge-edit-form input {
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #333);
+}
+.knowledge-edit-form input:focus {
+  outline: none;
+  border-color: var(--accent, #2575fc);
+}
+.knowledge-edit-hint {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  margin: 0;
+}
+.knowledge-edit-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.knowledge-manage-status {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.knowledge-manage-status.success {
+  background: #e8f7ec;
+  color: #2a8c42;
+  border: 1px solid #bfe6cc;
+}
+.knowledge-manage-error {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fdeaea;
+  color: #c33;
+  border: 1px solid #f3c5c5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.knowledge-hit-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.knowledge-empty {
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+  margin: 0;
+  padding: 8px 0;
+}
+.knowledge-search-row {
+  display: flex;
+  gap: 6px;
+}
+.knowledge-search-row input {
+  flex: 1;
+  margin-bottom: 0;
+}
+.knowledge-retrieve-summary {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  margin-top: 6px;
+}
+.knowledge-hit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.knowledge-hit-card {
+  border: 1px solid var(--border-color, #eee);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--surface, #fff);
+}
+.knowledge-hit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.knowledge-hit-head strong {
+  font-size: 13px;
+}
+.knowledge-hit-score {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #2575fc);
+}
+.knowledge-hit-text {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0;
+  color: var(--text-primary, #333);
+}
+.knowledge-hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.knowledge-hit-meta small {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+.knowledge-hit-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color, #eee);
+}
+.knowledge-gen-confirm {
+  border-left: 3px solid var(--accent, #2575fc);
+}
+.knowledge-gen-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.knowledge-gen-head span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.knowledge-gen-head .confirmed {
+  color: #2a7;
+}
+.knowledge-gen-head .pending {
+  color: var(--text-secondary, #999);
+}
+.knowledge-gen-confirm p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0;
+}
+.knowledge-gen-confirm small {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+}
+
+/* ── 知识库区域窄屏适配 ── */
+@media (max-width: 480px) {
+  .knowledge-panel {
+    padding: 10px 8px;
+    gap: 10px;
+  }
+  .knowledge-import-box,
+  .knowledge-list-box,
+  .knowledge-search-box,
+  .knowledge-gen-confirm,
+  .knowledge-layer-section {
+    padding: 8px;
+  }
+  .knowledge-system-hero,
+  .knowledge-customer-hero,
+  .knowledge-section-head,
+  .knowledge-card-title-row,
+  .knowledge-upload-head {
+    flex-direction: column;
+  }
+  .knowledge-upload-head small {
+    max-width: none;
+    text-align: left;
+  }
+  .knowledge-system-hero small {
+    align-self: flex-start;
+  }
+  .knowledge-layer-tabs,
+  .knowledge-customer-status,
+  .knowledge-stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .customer-doc-head {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .knowledge-import-box input,
+  .knowledge-import-box textarea,
+  .knowledge-search-box input {
+    font-size: 14px; /* iOS 防缩放 */
+  }
+  .knowledge-search-row {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .knowledge-search-row button {
+    width: 100%;
+  }
+  .knowledge-doc-tags,
+  .knowledge-hit-meta {
+    gap: 3px;
+  }
+  .knowledge-category-tag,
+  .knowledge-tag,
+  .knowledge-doc-tag {
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+  .knowledge-hit-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .knowledge-hit-score {
+    align-self: flex-end;
   }
 }
 </style>

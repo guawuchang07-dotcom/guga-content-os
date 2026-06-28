@@ -48,6 +48,581 @@
             {{ isStarting ? '启动中...' : '开始任务' }}
           </button>
         </div>
+
+        <!-- Task package 10: 推荐资料 / 勾选 -->
+        <div class="knowledge-recommend-box">
+          <div class="knowledge-recommend-head">
+            <label class="knowledge-use-toggle">
+              <input type="checkbox" v-model="useKnowledge" :disabled="isBusy" />
+              <span>使用私有知识库资料</span>
+            </label>
+            <button
+              type="button"
+              class="ghost-button compact-button"
+              :disabled="isBusy || !topicDirection || knowledgeRecommendLoading"
+              @click="loadKnowledgeRecommendations"
+            >
+              {{ knowledgeRecommendLoading ? '推荐中...' : '推荐资料' }}
+            </button>
+          </div>
+          <p v-if="knowledgeRecommendError" class="smoke-error">{{ knowledgeRecommendError }}</p>
+          <div v-if="knowledgeRecommendations.length" class="knowledge-recommend-list">
+            <p class="knowledge-recommend-hint">
+              勾选要引用的资料（不勾选则按自动检索处理），共 {{ knowledgeRecommendations.length }} 条候选。
+            </p>
+            <label
+              v-for="hit in knowledgeRecommendations"
+              :key="hit.chunk_id"
+              class="knowledge-recommend-item"
+            >
+              <input
+                type="checkbox"
+                :checked="selectedKnowledgeHitIds.has(hit.chunk_id)"
+                :disabled="isBusy"
+                @change="toggleKnowledgeHit(hit.chunk_id)"
+              />
+              <span class="knowledge-recommend-text">
+                <strong>{{ hit.document_title }}</strong>
+                <em>{{ hit.reason }}</em>
+                <code>{{ hit.chunk_text.slice(0, 120) }}{{ hit.chunk_text.length > 120 ? '…' : '' }}</code>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Task package 14: 五层知识系统概览 -->
+        <div class="knowledge-layers-box">
+          <div class="knowledge-layers-head">
+            <button
+              type="button"
+              class="ghost-button compact-button"
+              :disabled="knowledgeLayersLoading"
+              @click="loadKnowledgeLayers"
+            >
+              {{ knowledgeLayersLoading ? '加载中...' : '五层知识系统' }}
+            </button>
+            <button
+              v-if="knowledgeLayers.length"
+              type="button"
+              class="ghost-button compact-button"
+              @click="toggleKnowledgeLayersExpanded"
+            >
+              {{ knowledgeLayersExpanded ? '收起' : '展开' }}
+            </button>
+          </div>
+          <p v-if="knowledgeLayersError" class="smoke-error">{{ knowledgeLayersError }}</p>
+          <div v-if="knowledgeLayers.length" class="knowledge-layers-list">
+            <div
+              v-for="layer in knowledgeLayers"
+              :key="layer.layer_id"
+              class="knowledge-layer-item"
+            >
+              <div class="knowledge-layer-head">
+                <span class="knowledge-layer-index">L{{ layer.order }}</span>
+                <strong class="knowledge-layer-name">{{ layer.name }}</strong>
+                <span class="knowledge-layer-status" :class="`status-${layer.current_status}`">
+                  {{ layerStatusLabel(layer.current_status) }}
+                </span>
+              </div>
+              <p class="knowledge-layer-desc">{{ layer.description }}</p>
+              <div v-if="knowledgeLayersExpanded" class="knowledge-layer-extra">
+                <p><strong>用户可见摘要：</strong>{{ layer.user_facing_summary }}</p>
+                <p><strong>归属字段：</strong>{{ (layer.fields_belonging || []).join('、') }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Task package 15: 结构化知识（实体/关系） -->
+        <div class="structured-knowledge-box">
+          <div class="structured-knowledge-head">
+            <span class="structured-knowledge-title">结构化知识</span>
+            <div class="structured-knowledge-tabs">
+              <button
+                type="button"
+                class="ghost-button compact-button"
+                :class="{ 'tab-active': structuredActiveTab === 'entities' }"
+                @click="switchStructuredTab('entities')"
+              >
+                实体 ({{ structuredEntities.length }})
+              </button>
+              <button
+                type="button"
+                class="ghost-button compact-button"
+                :class="{ 'tab-active': structuredActiveTab === 'relationships' }"
+                @click="switchStructuredTab('relationships')"
+              >
+                关系 ({{ structuredRelationships.length }})
+              </button>
+            </div>
+          </div>
+
+          <!-- 实体 Tab -->
+          <div v-if="structuredActiveTab === 'entities'" class="structured-tab-panel">
+            <p v-if="structuredEntitiesError" class="smoke-error">{{ structuredEntitiesError }}</p>
+            <p v-if="structuredEntitiesLoading" class="muted-text">加载实体中...</p>
+            <p v-else-if="structuredEntities.length === 0" class="muted-text">暂无实体，请在下方新增。</p>
+            <div v-if="structuredEntities.length" class="entity-list">
+              <div v-for="entity in structuredEntities" :key="entity.id" class="entity-item">
+                <div class="entity-item-head">
+                  <strong>{{ entity.name }}</strong>
+                  <span class="entity-type-badge">{{ entityTypeLabel(entity.entity_type) }}</span>
+                </div>
+                <p v-if="entity.description" class="entity-desc">{{ entity.description }}</p>
+                <p v-if="entity.aliases && entity.aliases.length" class="entity-aliases">
+                  <small>别名：{{ entity.aliases.join('、') }}</small>
+                </p>
+                <div class="entity-item-actions">
+                  <button type="button" class="ghost-button compact-button" @click="startEditEntity(entity)">编辑</button>
+                  <button type="button" class="ghost-button compact-button" @click="removeEntity(entity.id)">删除</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="entity-form">
+              <h4>{{ entityEditingId ? '编辑实体' : '新增实体' }}</h4>
+              <p v-if="entityFormError" class="smoke-error">{{ entityFormError }}</p>
+              <div class="form-row">
+                <label>名称<em>*</em></label>
+                <input v-model="entityFormDraft.name" type="text" placeholder="实体名称" />
+              </div>
+              <div class="form-row">
+                <label>类型</label>
+                <select v-model="entityFormDraft.entity_type">
+                  <option value="">未分类</option>
+                  <option v-for="t in entityTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>描述</label>
+                <textarea v-model="entityFormDraft.description" rows="2" placeholder="实体描述（可选）"></textarea>
+              </div>
+              <div class="form-row">
+                <label>别名</label>
+                <input v-model="entityFormDraft.aliases" type="text" placeholder="逗号分隔的别名" />
+              </div>
+              <div class="form-actions">
+                <button type="button" class="primary-button compact-button" :disabled="entitySaving" @click="saveEntity">
+                  {{ entitySaving ? '保存中...' : '保存' }}
+                </button>
+                <button v-if="entityEditingId" type="button" class="ghost-button compact-button" @click="resetEntityForm">取消编辑</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 关系 Tab -->
+          <div v-if="structuredActiveTab === 'relationships'" class="structured-tab-panel">
+            <p v-if="structuredRelationshipsError" class="smoke-error">{{ structuredRelationshipsError }}</p>
+            <p v-if="structuredRelationshipsLoading" class="muted-text">加载关系中...</p>
+            <p v-else-if="structuredRelationships.length === 0" class="muted-text">暂无关系，请在下方新增。</p>
+            <p v-else-if="structuredEntities.length === 0" class="muted-text">请先在「实体」页签创建至少两个实体。</p>
+            <div v-if="structuredRelationships.length" class="relationship-list">
+              <div v-for="rel in structuredRelationships" :key="rel.id" class="relationship-item">
+                <div class="relationship-item-head">
+                  <span>{{ entityNameById(rel.source_entity_id) }}</span>
+                  <span class="rel-arrow">—[{{ relationTypeLabel(rel.relation_type) }}]→</span>
+                  <span>{{ entityNameById(rel.target_entity_id) }}</span>
+                </div>
+                <p v-if="rel.description" class="relationship-desc">{{ rel.description }}</p>
+                <div class="relationship-item-actions">
+                  <button type="button" class="ghost-button compact-button" @click="removeRelationship(rel.id)">删除</button>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="structuredEntities.length >= 2" class="relationship-form">
+              <h4>新增关系</h4>
+              <p v-if="relationshipFormError" class="smoke-error">{{ relationshipFormError }}</p>
+              <div class="form-row">
+                <label>源实体<em>*</em></label>
+                <select v-model="relationshipFormDraft.source_entity_id">
+                  <option value="">请选择</option>
+                  <option v-for="e in structuredEntities" :key="e.id" :value="e.id">{{ e.name }}</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>关系类型</label>
+                <select v-model="relationshipFormDraft.relation_type">
+                  <option value="">相关</option>
+                  <option v-for="t in relationTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>目标实体<em>*</em></label>
+                <select v-model="relationshipFormDraft.target_entity_id">
+                  <option value="">请选择</option>
+                  <option v-for="e in structuredEntities" :key="e.id" :value="e.id">{{ e.name }}</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>描述</label>
+                <textarea v-model="relationshipFormDraft.description" rows="2" placeholder="关系描述（可选）"></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="primary-button compact-button" :disabled="relationshipSaving" @click="saveRelationship">
+                  {{ relationshipSaving ? '保存中...' : '保存' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Task package 16: 员工使用记录层 -->
+        <div class="structured-knowledge-box">
+          <div class="structured-knowledge-head">
+            <span class="structured-knowledge-title">员工使用记录</span>
+            <div class="structured-knowledge-tabs">
+              <button
+                type="button"
+                class="ghost-button compact-button"
+                :class="{ 'tab-active': usageActiveTab === 'records' }"
+                @click="usageActiveTab = 'records'"
+              >
+                记录 ({{ usageRecords.length }})
+              </button>
+              <button
+                type="button"
+                class="ghost-button compact-button"
+                :class="{ 'tab-active': usageActiveTab === 'stats' }"
+                @click="switchUsageTab('stats')"
+              >
+                统计
+              </button>
+            </div>
+          </div>
+
+          <!-- 记录列表 Tab -->
+          <div v-if="usageActiveTab === 'records'" class="structured-tab-panel">
+            <div class="form-row" style="margin-bottom: 8px;">
+              <label>动作筛选</label>
+              <select v-model="usageFilterAction" @change="loadUsageRecords">
+                <option value="">全部</option>
+                <option v-for="a in actionTypes" :key="a.value" :value="a.value">{{ a.label }}</option>
+              </select>
+              <label>员工 ID</label>
+              <input v-model="usageFilterEmployeeId" type="text" placeholder="按员工过滤" @keyup.enter="loadUsageRecords" />
+              <button type="button" class="ghost-button compact-button" @click="loadUsageRecords">查询</button>
+            </div>
+            <p v-if="usageRecordsError" class="smoke-error">{{ usageRecordsError }}</p>
+            <p v-if="usageRecordsLoading" class="muted-text">加载使用记录中...</p>
+            <p v-else-if="usageRecords.length === 0" class="muted-text">暂无使用记录，请在下方新增。</p>
+            <div v-if="usageRecords.length" class="entity-list">
+              <div v-for="rec in usageRecords" :key="rec.record_id" class="entity-item">
+                <div class="entity-item-head">
+                  <strong>{{ rec.employee_name }}</strong>
+                  <span class="entity-type-badge">{{ actionTypeLabel(rec.action) }}</span>
+                </div>
+                <p v-if="rec.knowledge_chunk" class="entity-desc"><small>引用知识：{{ rec.knowledge_chunk }}</small></p>
+                <p v-if="rec.generated_content" class="entity-desc"><small>生成内容：{{ rec.generated_content }}</small></p>
+                <p v-if="rec.feedback" class="entity-desc"><small>反馈：{{ rec.feedback }}</small></p>
+                <p v-if="rec.quality_score != null" class="entity-desc"><small>评分：{{ rec.quality_score }}/5</small></p>
+                <div class="entity-item-actions">
+                  <button type="button" class="ghost-button compact-button" @click="startEditUsageRecord(rec)">补充反馈</button>
+                  <button type="button" class="ghost-button compact-button" @click="removeUsageRecord(rec.record_id)">删除</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="entity-form">
+              <h4>{{ usageEditingId ? '补充反馈/评分' : '新增使用记录' }}</h4>
+              <p v-if="usageFormError" class="smoke-error">{{ usageFormError }}</p>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>员工名称<em>*</em></label>
+                <input v-model="usageFormDraft.employee_name" type="text" placeholder="员工姓名" />
+              </div>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>员工 ID<em>*</em></label>
+                <input v-model="usageFormDraft.employee_id" type="text" placeholder="员工标识" />
+              </div>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>动作<em>*</em></label>
+                <select v-model="usageFormDraft.action">
+                  <option v-for="a in actionTypes" :key="a.value" :value="a.value">{{ a.label }}</option>
+                </select>
+              </div>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>关联文档 ID</label>
+                <input v-model="usageFormDraft.document_id" type="text" placeholder="可选" />
+              </div>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>引用知识</label>
+                <textarea v-model="usageFormDraft.knowledge_chunk" rows="2" placeholder="引用的知识点（可选）"></textarea>
+              </div>
+              <div v-if="!usageEditingId" class="form-row">
+                <label>生成内容</label>
+                <textarea v-model="usageFormDraft.generated_content" rows="2" placeholder="生成内容摘要（可选）"></textarea>
+              </div>
+              <div class="form-row">
+                <label>反馈</label>
+                <textarea v-model="usageFormDraft.feedback" rows="2" placeholder="员工反馈（可选）"></textarea>
+              </div>
+              <div class="form-row">
+                <label>评分 (1-5)</label>
+                <input v-model.number="usageFormDraft.quality_score" type="number" min="1" max="5" placeholder="可选" />
+              </div>
+              <div class="form-actions">
+                <button type="button" class="primary-button compact-button" :disabled="usageSaving" @click="saveUsageRecord">
+                  {{ usageSaving ? '保存中...' : '保存' }}
+                </button>
+                <button v-if="usageEditingId" type="button" class="ghost-button compact-button" @click="resetUsageForm">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 统计 Tab -->
+          <div v-if="usageActiveTab === 'stats'" class="structured-tab-panel">
+            <p v-if="usageStatsLoading" class="muted-text">加载统计中...</p>
+            <p v-if="usageStatsError" class="smoke-error">{{ usageStatsError }}</p>
+            <div v-if="!usageStatsLoading && !usageStatsError" class="entity-list">
+              <div class="entity-item">
+                <div class="entity-item-head">
+                  <strong>总记录数</strong>
+                  <span class="entity-type-badge">{{ usageStats.total_records }}</span>
+                </div>
+                <p class="entity-desc"><small>已评分：{{ usageStats.scored_count }} 条，平均分：{{ usageStats.avg_quality_score.toFixed(2) }}</small></p>
+              </div>
+              <div v-if="Object.keys(usageStats.by_action || {}).length" class="entity-item">
+                <div class="entity-item-head"><strong>按动作分布</strong></div>
+                <p v-for="(count, action) in usageStats.by_action" :key="action" class="entity-desc">
+                  <small>{{ actionTypeLabel(action) }}：{{ count }} 条</small>
+                </p>
+              </div>
+              <div v-if="(usageStats.by_employee || []).length" class="entity-item">
+                <div class="entity-item-head"><strong>按员工分布</strong></div>
+                <p v-for="emp in usageStats.by_employee" :key="emp.employee_id" class="entity-desc">
+                  <small>{{ emp.employee_name }} ({{ emp.employee_id }})：{{ emp.count }} 条</small>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Task package 17: Agent 优化层 -->
+      <div class="knowledge-layer-card">
+        <div class="layer-card-head">
+          <h4>第五层 · Agent 优化层</h4>
+          <span class="layer-status-badge layer-status-implemented">已实现</span>
+        </div>
+        <p class="layer-card-desc">
+          基于员工使用记录自动生成 Agent 优化建议，管理员审核后可应用为配置变更，持续提升 Agent 表现。
+        </p>
+
+        <div class="structured-tabs">
+          <button type="button" class="tab-button"
+            :class="{ 'tab-active': optActiveTab === 'suggestions' }"
+            @click="optActiveTab = 'suggestions'">优化建议</button>
+          <button type="button" class="tab-button"
+            :class="{ 'tab-active': optActiveTab === 'stats' }"
+            @click="optActiveTab = 'stats'">统计</button>
+          <button type="button" class="tab-button"
+            :class="{ 'tab-active': optActiveTab === 'applied' }"
+            @click="optActiveTab = 'applied'">已应用变更</button>
+          <button type="button" class="tab-button"
+            :class="{ 'tab-active': optActiveTab === 'active' }"
+            @click="switchOptTab('active')">生效中</button>
+        </div>
+
+        <!-- 优化建议 Tab -->
+        <div v-if="optActiveTab === 'suggestions'" class="structured-tab-panel">
+          <div class="layer-toolbar">
+            <button type="button" class="ghost-button" :disabled="optGenerating"
+              @click="generateOptSuggestions">
+              {{ optGenerating ? '生成中...' : '自动生成建议' }}
+            </button>
+            <button type="button" class="ghost-button" :disabled="optSuggestionsLoading"
+              @click="loadOptSuggestions">刷新列表</button>
+            <select v-model="optFilterStatus" @change="loadOptSuggestions" class="filter-select">
+              <option value="">全部状态</option>
+              <option v-for="s in suggestionStatuses" :key="s.value" :value="s.value">{{ s.label }}</option>
+            </select>
+            <select v-model="optFilterType" @change="loadOptSuggestions" class="filter-select">
+              <option value="">全部类型</option>
+              <option v-for="t in suggestionTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+            </select>
+            <select v-model="optFilterPriority" @change="loadOptSuggestions" class="filter-select">
+              <option value="">全部优先级</option>
+              <option v-for="p in priorityLevels" :key="p.value" :value="p.value">{{ p.label }}</option>
+            </select>
+          </div>
+
+          <p v-if="optGenerateResult" class="muted-text">
+            已生成 {{ optGenerateResult.count }} 条新建议。
+          </p>
+          <p v-if="optGenerateError" class="smoke-error">{{ optGenerateError }}</p>
+          <p v-if="optSuggestionsLoading" class="muted-text">加载中...</p>
+          <p v-if="optSuggestionsError" class="smoke-error">{{ optSuggestionsError }}</p>
+
+          <div v-if="!optSuggestionsLoading && !optSuggestionsError" class="entity-list">
+            <p v-if="optSuggestions.length === 0" class="muted-text">暂无优化建议，点击"自动生成建议"分析使用记录。</p>
+            <div v-for="s in optSuggestions" :key="s.id" class="entity-item">
+              <div class="entity-item-head">
+                <strong>{{ suggestionTypeLabel(s.type) }}</strong>
+                <span class="entity-type-badge" :class="suggestionStatusClass(s.status)">{{ suggestionStatusLabel(s.status) }}</span>
+                <span class="entity-type-badge" :class="priorityClass(s.priority)">{{ priorityLabel(s.priority) }}</span>
+              </div>
+              <p class="entity-desc">{{ s.description }}</p>
+              <p v-if="s.target_employee" class="entity-desc"><small>目标员工：{{ s.target_employee }}</small></p>
+              <p v-if="s.evidence_summary" class="entity-desc"><small>证据：{{ s.evidence_summary }}</small></p>
+              <div class="entity-actions">
+                <button type="button" class="ghost-button" @click="viewOptDetail(s.id)">详情</button>
+                <button v-if="s.status === 'pending'" type="button" class="ghost-button"
+                  @click="openOptReview(s)">审核</button>
+                <button v-if="s.status === 'approved'" type="button" class="ghost-button"
+                  :disabled="optApplyingId === s.id"
+                  @click="openOptApply(s)">{{ optApplyingId === s.id ? '应用中...' : '应用' }}</button>
+                <button v-if="s.status === 'applied'" type="button" class="ghost-button danger"
+                  :disabled="optRevertingId === s.id"
+                  @click="openOptRevert(s)">{{ optRevertingId === s.id ? '回滚中...' : '回滚' }}</button>
+                <button v-if="s.status === 'pending' || s.status === 'rejected'" type="button"
+                  class="ghost-button danger" @click="removeOptSuggestion(s.id)">删除</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 详情弹层 -->
+          <div v-if="optDetailItem" class="opt-detail-panel">
+            <div class="opt-detail-head">
+              <strong>建议详情</strong>
+              <button type="button" class="ghost-button" @click="optDetailItem = null">关闭</button>
+            </div>
+            <p class="entity-desc"><strong>类型：</strong>{{ suggestionTypeLabel(optDetailItem.type) }}</p>
+            <p class="entity-desc"><strong>状态：</strong>{{ suggestionStatusLabel(optDetailItem.status) }}</p>
+            <p class="entity-desc"><strong>优先级：</strong>{{ priorityLabel(optDetailItem.priority) }}</p>
+            <p class="entity-desc"><strong>描述：</strong>{{ optDetailItem.description }}</p>
+            <p v-if="optDetailItem.evidence_summary" class="entity-desc"><strong>证据摘要：</strong>{{ optDetailItem.evidence_summary }}</p>
+            <p v-if="optDetailItem.target_employee" class="entity-desc"><strong>目标员工：</strong>{{ optDetailItem.target_employee }}</p>
+            <pre v-if="optDetailItem.suggested_config" class="opt-config-block">{{ formatEvidence(optDetailItem.suggested_config) }}</pre>
+            <p v-if="optDetailItem.admin_note" class="entity-desc"><strong>管理员备注：</strong>{{ optDetailItem.admin_note }}</p>
+            <p v-if="optDetailItem.applied_at" class="entity-desc"><strong>应用时间：</strong>{{ optDetailItem.applied_at }}</p>
+          </div>
+
+          <!-- 审核弹层 -->
+          <div v-if="optReviewTargetId" class="opt-detail-panel">
+            <div class="opt-detail-head">
+              <strong>审核建议</strong>
+              <button type="button" class="ghost-button" @click="closeOptReview">取消</button>
+            </div>
+            <div class="opt-form-row">
+              <label><input type="radio" v-model="optReviewDraft.decision" value="approved" /> 批准</label>
+              <label><input type="radio" v-model="optReviewDraft.decision" value="rejected" /> 拒绝</label>
+            </div>
+            <textarea v-model="optReviewDraft.admin_note" placeholder="管理员备注（可选）"
+              class="opt-textarea" rows="3"></textarea>
+            <button type="button" class="ghost-button" :disabled="optReviewingId === optReviewTargetId"
+              @click="submitOptReview">{{ optReviewingId === optReviewTargetId ? '提交中...' : '提交审核' }}</button>
+          </div>
+
+          <!-- 应用弹层 -->
+          <div v-if="optApplyTargetId" class="opt-detail-panel">
+            <div class="opt-detail-head">
+              <strong>应用优化建议</strong>
+              <button type="button" class="ghost-button" @click="closeOptApply">取消</button>
+            </div>
+            <p class="muted-text">可编辑应用时保存的配置快照（JSON）：</p>
+            <textarea v-model="optApplyConfigDraft" class="opt-textarea" rows="8"></textarea>
+            <button type="button" class="ghost-button" :disabled="optApplyingId === optApplyTargetId"
+              @click="submitOptApply">{{ optApplyingId === optApplyTargetId ? '应用中...' : '确认应用' }}</button>
+          </div>
+
+          <!-- 回滚弹层 -->
+          <div v-if="optRevertTargetId" class="opt-detail-panel">
+            <div class="opt-detail-head">
+              <strong>回滚已应用建议</strong>
+              <button type="button" class="ghost-button" @click="closeOptRevert">取消</button>
+            </div>
+            <p class="muted-text">回滚将停用对应的 override，写作流程不再使用该优化配置。</p>
+            <textarea v-model="optRevertReasonDraft" placeholder="回滚原因（可选）"
+              class="opt-textarea" rows="3"></textarea>
+            <button type="button" class="ghost-button danger"
+              :disabled="optRevertingId === optRevertTargetId"
+              @click="submitOptRevert">{{ optRevertingId === optRevertTargetId ? '回滚中...' : '确认回滚' }}</button>
+          </div>
+        </div>
+
+        <!-- 统计 Tab -->
+        <div v-if="optActiveTab === 'stats'" class="structured-tab-panel">
+          <p v-if="optStatsLoading" class="muted-text">加载统计中...</p>
+          <p v-if="optStatsError" class="smoke-error">{{ optStatsError }}</p>
+          <div v-if="!optStatsLoading && !optStatsError" class="entity-list">
+            <div class="entity-item">
+              <div class="entity-item-head">
+                <strong>总建议数</strong>
+                <span class="entity-type-badge">{{ optStats.total_suggestions }}</span>
+              </div>
+              <p class="entity-desc"><small>已应用变更：{{ optStats.total_applied_changes }} 条</small></p>
+            </div>
+            <div v-if="Object.keys(optStats.by_status || {}).length" class="entity-item">
+              <div class="entity-item-head"><strong>按状态分布</strong></div>
+              <p v-for="(count, status) in optStats.by_status" :key="status" class="entity-desc">
+                <small>{{ suggestionStatusLabel(status) }}：{{ count }} 条</small>
+              </p>
+            </div>
+            <div v-if="Object.keys(optStats.by_type || {}).length" class="entity-item">
+              <div class="entity-item-head"><strong>按类型分布</strong></div>
+              <p v-for="(count, type) in optStats.by_type" :key="type" class="entity-desc">
+                <small>{{ suggestionTypeLabel(type) }}：{{ count }} 条</small>
+              </p>
+            </div>
+            <div v-if="Object.keys(optStats.by_priority || {}).length" class="entity-item">
+              <div class="entity-item-head"><strong>按优先级分布</strong></div>
+              <p v-for="(count, priority) in optStats.by_priority" :key="priority" class="entity-desc">
+                <small>{{ priorityLabel(priority) }}：{{ count }} 条</small>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 已应用变更 Tab -->
+        <div v-if="optActiveTab === 'applied'" class="structured-tab-panel">
+          <button type="button" class="ghost-button" :disabled="optAppliedChangesLoading"
+            @click="loadOptAppliedChanges">刷新变更日志</button>
+          <p v-if="optAppliedChangesLoading" class="muted-text">加载中...</p>
+          <p v-if="optAppliedChangesError" class="smoke-error">{{ optAppliedChangesError }}</p>
+          <div v-if="!optAppliedChangesLoading && !optAppliedChangesError" class="entity-list">
+            <p v-if="optAppliedChanges.length === 0" class="muted-text">暂无已应用的变更。</p>
+            <div v-for="c in optAppliedChanges" :key="c.id" class="entity-item">
+              <div class="entity-item-head">
+                <strong>{{ suggestionTypeLabel(c.type) }}</strong>
+                <span class="entity-type-badge status-applied">已应用</span>
+              </div>
+              <p class="entity-desc">{{ c.description }}</p>
+              <p class="entity-desc"><small>应用时间：{{ c.applied_at }}</small></p>
+              <p v-if="c.applied_by" class="entity-desc"><small>操作人：{{ c.applied_by }}</small></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 生效中 override Tab -->
+        <div v-if="optActiveTab === 'active'" class="structured-tab-panel">
+          <div class="layer-toolbar">
+            <button type="button" class="ghost-button" :disabled="optActiveOverridesLoading"
+              @click="loadOptActiveOverrides">刷新生效中列表</button>
+            <label class="muted-text">
+              <input type="checkbox" v-model="optActiveOverridesAutoMerge" />
+              写作时自动合并生效中 override
+            </label>
+          </div>
+          <p v-if="optActiveOverridesLoading" class="muted-text">加载中...</p>
+          <p v-if="optActiveOverridesError" class="smoke-error">{{ optActiveOverridesError }}</p>
+          <div v-if="!optActiveOverridesLoading && !optActiveOverridesError" class="entity-list">
+            <p v-if="optActiveOverrides.length === 0" class="muted-text">暂无生效中的 override。</p>
+            <div v-for="ov in optActiveOverrides" :key="ov.override_id" class="entity-item">
+              <div class="entity-item-head">
+                <strong>{{ suggestionTypeLabel(ov.type) }}</strong>
+                <span class="entity-type-badge status-applied">生效中</span>
+              </div>
+              <p class="entity-desc"><small>Override ID：{{ ov.override_id }}</small></p>
+              <p class="entity-desc"><small>建议 ID：{{ ov.suggestion_id }}</small></p>
+              <p v-if="ov.target_employee" class="entity-desc"><small>目标员工：{{ ov.target_employee }}</small></p>
+              <p class="entity-desc"><small>应用时间：{{ ov.applied_at }}</small></p>
+              <details class="entity-desc">
+                <summary><small>配置详情</small></summary>
+                <pre class="opt-config-pre">{{ JSON.stringify(ov.config, null, 2) }}</pre>
+              </details>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="recent-box">
@@ -520,6 +1095,30 @@
               </section>
             </div>
 
+              <section v-if="researchKnowledgeHits.length" class="research-section knowledge-hits-section">
+                <h3>私有知识库命中</h3>
+                <p class="knowledge-hits-note">以下命中资料会进入后续内容生产上下文（research_bundle 的 knowledge_hits 字段）。</p>
+                <article v-for="hit in researchKnowledgeHits" :key="hit.chunk_id" class="knowledge-hit-row">
+                  <div class="knowledge-hit-head">
+                    <div class="knowledge-hit-title-group">
+                      <span v-if="hit.document_category" class="knowledge-category-tag">{{ hit.document_category }}</span>
+                      <strong>{{ hit.document_title }}</strong>
+                    </div>
+                    <span class="knowledge-hit-score">{{ (hit.score || 0).toFixed(2) }}</span>
+                  </div>
+                  <p class="knowledge-hit-text">{{ hit.chunk_text }}</p>
+                  <div class="knowledge-hit-meta">
+                    <span v-for="term in (hit.matched_terms || [])" :key="term" class="knowledge-tag">{{ term }}</span>
+                    <span v-for="tag in (hit.document_tags || [])" :key="'dt-' + tag" class="knowledge-doc-tag">{{ tag }}</span>
+                    <small v-if="hit.reason">{{ hit.reason }}</small>
+                  </div>
+                </article>
+              </section>
+              <section v-else-if="researchBundleData && !researchKnowledgeHits.length" class="research-section knowledge-hits-section knowledge-hits-empty">
+                <h3>私有知识库命中</h3>
+                <p class="knowledge-hits-note">本次任务未命中私有知识库资料。可在 Content Ops 工作台导入资料后重试。</p>
+              </section>
+
             <div v-else-if="['article', 'research_bundle', 'platform_draft'].includes(artifactViewKind)" class="article-preview">
               <div
                 v-for="(block, index) in artifactMarkdownBlocks"
@@ -909,6 +1508,30 @@ import {
   labelGugaArtifactVersion,
   listGugaWorkflows,
   listGugaProviderSmokeTests,
+  recommendKnowledge,
+  fetchKnowledgeLayers,
+  fetchEntities,
+  createEntity,
+  updateEntity,
+  deleteEntity,
+  fetchRelationships,
+  createRelationship,
+  deleteRelationship,
+  fetchUsageRecords,
+  createUsageRecord,
+  fetchUsageStats,
+  updateUsageRecord,
+  deleteUsageRecord,
+  generateOptimizationSuggestions,
+  fetchOptimizationSuggestions,
+  fetchOptimizationStats,
+  getOptimizationSuggestion,
+  reviewOptimizationSuggestion,
+  applyOptimizationSuggestion,
+  revertOptimizationSuggestion,
+  fetchActiveOverrides,
+  deleteOptimizationSuggestion,
+  fetchAppliedChanges,
   rebuildGugaPackage,
   rollbackGugaArtifact,
   runGugaProviderSmokeTest,
@@ -963,6 +1586,180 @@ const rebuildStatus = ref('')
 const localDirtyRefs = ref(new Set())
 const artifactHistory = ref([])
 const artifactHistoryLoading = ref(false)
+
+// Task package 10: 推荐资料 / 用户勾选
+const knowledgeRecommendations = ref([])
+const knowledgeRecommendLoading = ref(false)
+const knowledgeRecommendError = ref('')
+const selectedKnowledgeHitIds = ref(new Set())
+const useKnowledge = ref(true)
+
+// Task package 14: 五层知识系统概览
+const knowledgeLayers = ref([])
+const knowledgeLayersLoading = ref(false)
+const knowledgeLayersError = ref('')
+const knowledgeLayersExpanded = ref(false)
+
+// Task package 15: 结构化知识（实体/关系）
+const structuredEntities = ref([])
+const structuredRelationships = ref([])
+const structuredEntitiesLoading = ref(false)
+const structuredEntitiesError = ref('')
+const structuredRelationshipsLoading = ref(false)
+const structuredRelationshipsError = ref('')
+const structuredActiveTab = ref('entities') // 'entities' | 'relationships'
+const entityFormDraft = reactive({ name: '', entity_type: '', description: '', aliases: '' })
+const entityEditingId = ref(null)
+const entitySaving = ref(false)
+const entityFormError = ref('')
+const relationshipFormDraft = reactive({ source_entity_id: '', relation_type: '', target_entity_id: '', description: '' })
+const relationshipSaving = ref(false)
+const relationshipFormError = ref('')
+
+// Task package 16: 员工使用记录层
+const usageRecords = ref([])
+const usageRecordsLoading = ref(false)
+const usageRecordsError = ref('')
+const usageActiveTab = ref('records') // 'records' | 'stats'
+const usageFilterAction = ref('')
+const usageFilterEmployeeId = ref('')
+const usageFormDraft = reactive({
+  employee_id: '',
+  employee_name: '',
+  action: '',
+  document_id: '',
+  knowledge_chunk: '',
+  generated_content: '',
+  feedback: '',
+  quality_score: null,
+})
+const usageEditingId = ref(null)
+const usageSaving = ref(false)
+const usageFormError = ref('')
+const usageStats = ref({ total_records: 0, by_action: {}, by_employee: [], avg_quality_score: 0, scored_count: 0 })
+const usageStatsLoading = ref(false)
+const usageStatsError = ref('')
+
+// Task package 17: Agent 优化层
+const optSuggestions = ref([])
+const optSuggestionsLoading = ref(false)
+const optSuggestionsError = ref('')
+const optStats = ref({ total_suggestions: 0, total_applied_changes: 0, by_status: {}, by_type: {}, by_priority: {} })
+const optStatsLoading = ref(false)
+const optStatsError = ref('')
+const optAppliedChanges = ref([])
+const optAppliedChangesLoading = ref(false)
+const optAppliedChangesError = ref('')
+const optFilterStatus = ref('') // '' | pending | approved | rejected | applied
+const optFilterType = ref('')
+const optFilterPriority = ref('')
+const optGenerating = ref(false)
+const optGenerateError = ref('')
+const optGenerateResult = ref(null) // { count, generated }
+const optReviewingId = ref('')
+const optApplyingId = ref('')
+const optReviewDraft = reactive({ decision: '', admin_note: '' })
+const optReviewTargetId = ref('')
+const optApplyConfigDraft = ref('')
+const optApplyTargetId = ref('')
+const optRevertingId = ref('')
+const optRevertTargetId = ref('')
+const optRevertReasonDraft = ref('')
+const optActiveOverrides = ref([])
+const optActiveOverridesLoading = ref(false)
+const optActiveOverridesError = ref('')
+const optActiveOverridesAutoMerge = ref(true)
+const optDetailItem = ref(null)
+const optDetailLoading = ref(false)
+const optDetailError = ref('')
+const optActiveTab = ref('suggestions') // 'suggestions' | 'stats' | 'applied' | 'active'
+
+const suggestionTypes = [
+  { value: 'prompt_refinement', label: 'Prompt 精炼' },
+  { value: 'retrieval_strategy', label: '检索策略调整' },
+  { value: 'knowledge_gap', label: '知识缺口补充' },
+  { value: 'workflow_adjustment', label: '工作流调整' },
+  { value: 'tool_configuration', label: '工具配置优化' },
+]
+
+const priorityLevels = [
+  { value: 'high', label: '高' },
+  { value: 'medium', label: '中' },
+  { value: 'low', label: '低' },
+]
+
+const suggestionStatuses = [
+  { value: 'pending', label: '待审核' },
+  { value: 'approved', label: '已批准' },
+  { value: 'rejected', label: '已拒绝' },
+  { value: 'applied', label: '已应用' },
+]
+
+function suggestionTypeLabel(value) {
+  const found = suggestionTypes.find((t) => t.value === value)
+  return found ? found.label : value
+}
+
+function priorityLabel(value) {
+  const found = priorityLevels.find((p) => p.value === value)
+  return found ? found.label : value
+}
+
+function suggestionStatusLabel(value) {
+  const found = suggestionStatuses.find((s) => s.value === value)
+  return found ? found.label : value
+}
+
+function suggestionStatusClass(value) {
+  const map = { pending: 'status-pending', approved: 'status-approved', rejected: 'status-rejected', applied: 'status-applied' }
+  return map[value] || 'status-pending'
+}
+
+function priorityClass(value) {
+  const map = { high: 'priority-high', medium: 'priority-medium', low: 'priority-low' }
+  return map[value] || 'priority-medium'
+}
+
+function formatEvidence(evidence) {
+  if (!evidence || typeof evidence !== 'object') return ''
+  try {
+    return JSON.stringify(evidence, null, 2)
+  } catch {
+    return String(evidence)
+  }
+}
+
+const actionTypes = [
+  { value: 'query', label: '查询' },
+  { value: 'generate', label: '生成' },
+  { value: 'edit', label: '编辑' },
+  { value: 'publish', label: '发布' },
+  { value: 'feedback', label: '反馈' },
+]
+
+function actionTypeLabel(value) {
+  const found = actionTypes.find((a) => a.value === value)
+  return found ? found.label : value
+}
+
+const entityTypes = [
+  { value: 'person', label: '人物' },
+  { value: 'organization', label: '组织' },
+  { value: 'event', label: '事件' },
+  { value: 'concept', label: '概念' },
+  { value: 'place', label: '地点' },
+  { value: 'other', label: '其他' },
+]
+
+const relationTypes = [
+  { value: 'related_to', label: '相关' },
+  { value: 'part_of', label: '属于/部分' },
+  { value: 'causes', label: '导致' },
+  { value: 'supports', label: '支持' },
+  { value: 'contradicts', label: '矛盾' },
+  { value: 'mentions', label: '提及' },
+]
+
 const artifactHistoryError = ref('')
 const selectedHistoryVersion = ref('')
 const selectedHistoryArtifact = ref(null)
@@ -1258,6 +2055,10 @@ const researchNeedsVerification = computed(() => {
 const researchFetchFailures = computed(() => {
   const failures = researchBundleData.value?.fetch_failures || []
   return Array.isArray(failures) ? failures : []
+})
+const researchKnowledgeHits = computed(() => {
+  const hits = researchBundleData.value?.knowledge_hits || []
+  return Array.isArray(hits) ? hits : []
 })
 const editableArtifact = computed(() => {
   return ['markdown', 'text', 'json'].includes(selectedArtifact.value?.kind || '')
@@ -1889,12 +2690,557 @@ async function startTask() {
   isStarting.value = true
   await runApi(async () => {
     resetTask()
-    const data = await startGugaWorkflow(topicDirection.value)
+    const data = await startGugaWorkflow(topicDirection.value, {
+      useKnowledge: useKnowledge.value,
+      selectedKnowledgeHits: buildSelectedKnowledgeHits(),
+    })
     applyWorkflowResponse(data)
     selectedTopicId.value = topicCandidates.value[0]?.id || ''
     await refreshList()
   })
   isStarting.value = false
+}
+
+// Task package 10: 推荐资料
+async function loadKnowledgeRecommendations() {
+  if (!topicDirection.value) return
+  knowledgeRecommendLoading.value = true
+  knowledgeRecommendError.value = ''
+  try {
+    const data = await recommendKnowledge(topicDirection.value, 10)
+    knowledgeRecommendations.value = data.results || []
+    selectedKnowledgeHitIds.value = new Set()
+  } catch (err) {
+    knowledgeRecommendError.value = err?.response?.data?.detail || err?.message || '推荐资料失败'
+    knowledgeRecommendations.value = []
+  } finally {
+    knowledgeRecommendLoading.value = false
+  }
+}
+
+function toggleKnowledgeHit(chunkId) {
+  const next = new Set(selectedKnowledgeHitIds.value)
+  if (next.has(chunkId)) {
+    next.delete(chunkId)
+  } else {
+    next.add(chunkId)
+  }
+  selectedKnowledgeHitIds.value = next
+}
+
+// Task package 14: 五层知识系统概览
+async function loadKnowledgeLayers() {
+  knowledgeLayersLoading.value = true
+  knowledgeLayersError.value = ''
+  try {
+    const data = await fetchKnowledgeLayers()
+    knowledgeLayers.value = data.layers || []
+  } catch (err) {
+    knowledgeLayersError.value = err?.response?.data?.detail || err?.message || '加载五层架构失败'
+    knowledgeLayers.value = []
+  } finally {
+    knowledgeLayersLoading.value = false
+  }
+}
+
+function toggleKnowledgeLayersExpanded() {
+  knowledgeLayersExpanded.value = !knowledgeLayersExpanded.value
+}
+
+// Task package 15: 结构化知识（实体/关系）
+async function loadStructuredEntities() {
+  structuredEntitiesLoading.value = true
+  structuredEntitiesError.value = ''
+  try {
+    const data = await fetchEntities()
+    structuredEntities.value = data.entities || []
+  } catch (err) {
+    structuredEntitiesError.value = extractApiError(err) || '加载实体失败'
+    structuredEntities.value = []
+  } finally {
+    structuredEntitiesLoading.value = false
+  }
+}
+
+async function loadStructuredRelationships() {
+  structuredRelationshipsLoading.value = true
+  structuredRelationshipsError.value = ''
+  try {
+    const data = await fetchRelationships()
+    structuredRelationships.value = data.relationships || []
+  } catch (err) {
+    structuredRelationshipsError.value = extractApiError(err) || '加载关系失败'
+    structuredRelationships.value = []
+  } finally {
+    structuredRelationshipsLoading.value = false
+  }
+}
+
+function entityTypeLabel(value) {
+  const found = entityTypes.find((t) => t.value === value)
+  return found ? found.label : value || '未分类'
+}
+
+function relationTypeLabel(value) {
+  const found = relationTypes.find((t) => t.value === value)
+  return found ? found.label : value || '相关'
+}
+
+function entityNameById(id) {
+  const found = structuredEntities.value.find((e) => e.id === id)
+  return found ? found.name : `#${id}`
+}
+
+function resetEntityForm() {
+  entityFormDraft.name = ''
+  entityFormDraft.entity_type = ''
+  entityFormDraft.description = ''
+  entityFormDraft.aliases = ''
+  entityEditingId.value = null
+  entityFormError.value = ''
+}
+
+function startEditEntity(entity) {
+  entityEditingId.value = entity.id
+  entityFormDraft.name = entity.name || ''
+  entityFormDraft.entity_type = entity.entity_type || ''
+  entityFormDraft.description = entity.description || ''
+  entityFormDraft.aliases = (entity.aliases || []).join(', ')
+  entityFormError.value = ''
+}
+
+async function saveEntity() {
+  if (!entityFormDraft.name.trim()) {
+    entityFormError.value = '实体名称不能为空'
+    return
+  }
+  entitySaving.value = true
+  entityFormError.value = ''
+  try {
+    const aliases = entityFormDraft.aliases
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const payload = {
+      name: entityFormDraft.name.trim(),
+      entity_type: entityFormDraft.entity_type || 'other',
+      description: entityFormDraft.description.trim(),
+      aliases,
+    }
+    if (entityEditingId.value) {
+      await updateEntity(entityEditingId.value, payload)
+    } else {
+      await createEntity(payload)
+    }
+    resetEntityForm()
+    await loadStructuredEntities()
+  } catch (err) {
+    entityFormError.value = extractApiError(err) || '保存实体失败'
+  } finally {
+    entitySaving.value = false
+  }
+}
+
+async function removeEntity(id) {
+  if (!confirm('确认删除该实体？相关关系也会被删除。')) return
+  try {
+    await deleteEntity(id)
+    await loadStructuredEntities()
+    await loadStructuredRelationships()
+  } catch (err) {
+    entityFormError.value = extractApiError(err) || '删除实体失败'
+  }
+}
+
+function resetRelationshipForm() {
+  relationshipFormDraft.source_entity_id = ''
+  relationshipFormDraft.relation_type = ''
+  relationshipFormDraft.target_entity_id = ''
+  relationshipFormDraft.description = ''
+  relationshipFormError.value = ''
+}
+
+async function saveRelationship() {
+  if (!relationshipFormDraft.source_entity_id || !relationshipFormDraft.target_entity_id) {
+    relationshipFormError.value = '请选择源实体和目标实体'
+    return
+  }
+  if (relationshipFormDraft.source_entity_id === relationshipFormDraft.target_entity_id) {
+    relationshipFormError.value = '源实体和目标实体不能相同'
+    return
+  }
+  relationshipSaving.value = true
+  relationshipFormError.value = ''
+  try {
+    const payload = {
+      source_entity_id: Number(relationshipFormDraft.source_entity_id),
+      relation_type: relationshipFormDraft.relation_type || 'related_to',
+      target_entity_id: Number(relationshipFormDraft.target_entity_id),
+      description: relationshipFormDraft.description.trim(),
+    }
+    await createRelationship(payload)
+    resetRelationshipForm()
+    await loadStructuredRelationships()
+  } catch (err) {
+    relationshipFormError.value = extractApiError(err) || '保存关系失败'
+  } finally {
+    relationshipSaving.value = false
+  }
+}
+
+async function removeRelationship(id) {
+  if (!confirm('确认删除该关系？')) return
+  try {
+    await deleteRelationship(id)
+    await loadStructuredRelationships()
+  } catch (err) {
+    relationshipFormError.value = extractApiError(err) || '删除关系失败'
+  }
+}
+
+// Task package 16: 员工使用记录层方法
+async function loadUsageRecords() {
+  usageRecordsLoading.value = true
+  usageRecordsError.value = ''
+  try {
+    const filters = {}
+    if (usageFilterAction.value) filters.action = usageFilterAction.value
+    if (usageFilterEmployeeId.value.trim()) filters.employee_id = usageFilterEmployeeId.value.trim()
+    usageRecords.value = await fetchUsageRecords(currentWorkspaceId.value, filters)
+  } catch (err) {
+    usageRecordsError.value = extractApiError(err) || '加载使用记录失败'
+    usageRecords.value = []
+  } finally {
+    usageRecordsLoading.value = false
+  }
+}
+
+async function loadUsageStats() {
+  usageStatsLoading.value = true
+  usageStatsError.value = ''
+  try {
+    usageStats.value = await fetchUsageStats(currentWorkspaceId.value)
+  } catch (err) {
+    usageStatsError.value = extractApiError(err) || '加载统计失败'
+  } finally {
+    usageStatsLoading.value = false
+  }
+}
+
+function switchUsageTab(tab) {
+  usageActiveTab.value = tab
+  if (tab === 'stats' && usageStats.value.total_records === 0 && !usageStatsLoading.value) {
+    loadUsageStats()
+  }
+}
+
+function resetUsageForm() {
+  usageFormDraft.employee_id = ''
+  usageFormDraft.employee_name = ''
+  usageFormDraft.action = ''
+  usageFormDraft.document_id = ''
+  usageFormDraft.knowledge_chunk = ''
+  usageFormDraft.generated_content = ''
+  usageFormDraft.feedback = ''
+  usageFormDraft.quality_score = null
+  usageEditingId.value = null
+  usageFormError.value = ''
+}
+
+function startEditUsageRecord(rec) {
+  usageEditingId.value = rec.record_id
+  usageFormDraft.feedback = rec.feedback || ''
+  usageFormDraft.quality_score = rec.quality_score ?? null
+  usageFormDraft.generated_content = rec.generated_content || ''
+  usageFormError.value = ''
+}
+
+async function saveUsageRecord() {
+  usageSaving.value = true
+  usageFormError.value = ''
+  try {
+    if (usageEditingId.value) {
+      const payload = {}
+      if (usageFormDraft.feedback.trim()) payload.feedback = usageFormDraft.feedback.trim()
+      if (usageFormDraft.quality_score != null) payload.quality_score = usageFormDraft.quality_score
+      if (usageFormDraft.generated_content.trim()) payload.generated_content = usageFormDraft.generated_content.trim()
+      await updateUsageRecord(usageEditingId.value, payload, currentWorkspaceId.value)
+    } else {
+      if (!usageFormDraft.employee_id.trim() || !usageFormDraft.employee_name.trim()) {
+        usageFormError.value = '员工 ID 和名称不能为空'
+        usageSaving.value = false
+        return
+      }
+      if (!usageFormDraft.action) {
+        usageFormError.value = '请选择动作类型'
+        usageSaving.value = false
+        return
+      }
+      const payload = {
+        employee_id: usageFormDraft.employee_id.trim(),
+        employee_name: usageFormDraft.employee_name.trim(),
+        action: usageFormDraft.action,
+      }
+      if (usageFormDraft.document_id.trim()) payload.document_id = usageFormDraft.document_id.trim()
+      if (usageFormDraft.knowledge_chunk.trim()) payload.knowledge_chunk = usageFormDraft.knowledge_chunk.trim()
+      if (usageFormDraft.generated_content.trim()) payload.generated_content = usageFormDraft.generated_content.trim()
+      if (usageFormDraft.feedback.trim()) payload.feedback = usageFormDraft.feedback.trim()
+      if (usageFormDraft.quality_score != null) payload.quality_score = usageFormDraft.quality_score
+      await createUsageRecord(payload, currentWorkspaceId.value)
+    }
+    resetUsageForm()
+    await loadUsageRecords()
+  } catch (err) {
+    usageFormError.value = extractApiError(err) || '保存使用记录失败'
+  } finally {
+    usageSaving.value = false
+  }
+}
+
+async function removeUsageRecord(recordId) {
+  if (!confirm('确认删除该使用记录？')) return
+  try {
+    await deleteUsageRecord(recordId, currentWorkspaceId.value)
+    await loadUsageRecords()
+  } catch (err) {
+    usageFormError.value = extractApiError(err) || '删除使用记录失败'
+  }
+}
+
+// ===== Task package 17: Agent 优化层 方法 =====
+async function loadOptSuggestions() {
+  optSuggestionsLoading.value = true
+  optSuggestionsError.value = ''
+  try {
+    const filters = {}
+    if (optFilterStatus.value) filters.status = optFilterStatus.value
+    if (optFilterType.value) filters.type = optFilterType.value
+    if (optFilterPriority.value) filters.priority = optFilterPriority.value
+    optSuggestions.value = await fetchOptimizationSuggestions(currentWorkspaceId.value, filters)
+  } catch (err) {
+    optSuggestionsError.value = extractApiError(err) || '加载优化建议失败'
+    optSuggestions.value = []
+  } finally {
+    optSuggestionsLoading.value = false
+  }
+}
+
+async function loadOptStats() {
+  optStatsLoading.value = true
+  optStatsError.value = ''
+  try {
+    optStats.value = await fetchOptimizationStats(currentWorkspaceId.value)
+  } catch (err) {
+    optStatsError.value = extractApiError(err) || '加载优化统计失败'
+  } finally {
+    optStatsLoading.value = false
+  }
+}
+
+async function loadOptAppliedChanges() {
+  optAppliedChangesLoading.value = true
+  optAppliedChangesError.value = ''
+  try {
+    optAppliedChanges.value = await fetchAppliedChanges(currentWorkspaceId.value, 50)
+  } catch (err) {
+    optAppliedChangesError.value = extractApiError(err) || '加载已应用变更失败'
+    optAppliedChanges.value = []
+  } finally {
+    optAppliedChangesLoading.value = false
+  }
+}
+
+async function generateOptSuggestions() {
+  optGenerating.value = true
+  optGenerateError.value = ''
+  optGenerateResult.value = null
+  try {
+    const result = await generateOptimizationSuggestions(currentWorkspaceId.value)
+    optGenerateResult.value = result
+    await loadOptSuggestions()
+    await loadOptStats()
+  } catch (err) {
+    optGenerateError.value = extractApiError(err) || '生成优化建议失败'
+  } finally {
+    optGenerating.value = false
+  }
+}
+
+async function viewOptDetail(suggestionId) {
+  optDetailLoading.value = true
+  optDetailError.value = ''
+  optDetailItem.value = null
+  try {
+    optDetailItem.value = await getOptimizationSuggestion(suggestionId, currentWorkspaceId.value)
+  } catch (err) {
+    optDetailError.value = extractApiError(err) || '加载建议详情失败'
+  } finally {
+    optDetailLoading.value = false
+  }
+}
+
+function openOptReview(suggestion) {
+  optReviewTargetId.value = suggestion.id
+  optReviewDraft.decision = ''
+  optReviewDraft.admin_note = ''
+}
+
+function closeOptReview() {
+  optReviewTargetId.value = ''
+  optReviewDraft.decision = ''
+  optReviewDraft.admin_note = ''
+}
+
+async function submitOptReview() {
+  if (!optReviewDraft.decision) {
+    optGenerateError.value = '请选择批准或拒绝'
+    return
+  }
+  optReviewingId.value = optReviewTargetId.value
+  optGenerateError.value = ''
+  try {
+    await reviewOptimizationSuggestion(
+      optReviewTargetId.value,
+      { decision: optReviewDraft.decision, admin_note: optReviewDraft.admin_note || null },
+      currentWorkspaceId.value
+    )
+    closeOptReview()
+    await loadOptSuggestions()
+    await loadOptStats()
+  } catch (err) {
+    optGenerateError.value = extractApiError(err) || '审核提交失败'
+  } finally {
+    optReviewingId.value = ''
+  }
+}
+
+function openOptApply(suggestion) {
+  optApplyTargetId.value = suggestion.id
+  optApplyConfigDraft.value = suggestion.suggested_config ? formatEvidence(suggestion.suggested_config) : ''
+}
+
+function closeOptApply() {
+  optApplyTargetId.value = ''
+  optApplyConfigDraft.value = ''
+}
+
+async function submitOptApply() {
+  optApplyingId.value = optApplyTargetId.value
+  optGenerateError.value = ''
+  try {
+    let appliedConfig = null
+    if (optApplyConfigDraft.value.trim()) {
+      try {
+        appliedConfig = JSON.parse(optApplyConfigDraft.value)
+      } catch {
+        optGenerateError.value = '应用配置 JSON 格式错误'
+        optApplyingId.value = ''
+        return
+      }
+    }
+    await applyOptimizationSuggestion(optApplyTargetId.value, appliedConfig, currentWorkspaceId.value)
+    closeOptApply()
+    await loadOptSuggestions()
+    await loadOptStats()
+    await loadOptAppliedChanges()
+  } catch (err) {
+    optGenerateError.value = extractApiError(err) || '应用优化建议失败'
+  } finally {
+    optApplyingId.value = ''
+  }
+}
+
+async function removeOptSuggestion(suggestionId) {
+  if (!confirm('确认删除该优化建议？仅允许删除待审核或已拒绝的建议。')) return
+  optGenerateError.value = ''
+  try {
+    await deleteOptimizationSuggestion(suggestionId, currentWorkspaceId.value)
+    await loadOptSuggestions()
+    await loadOptStats()
+  } catch (err) {
+    optGenerateError.value = extractApiError(err) || '删除优化建议失败'
+  }
+}
+
+function openOptRevert(suggestion) {
+  optRevertTargetId.value = suggestion.id
+  optRevertReasonDraft.value = ''
+}
+
+function closeOptRevert() {
+  optRevertTargetId.value = ''
+  optRevertReasonDraft.value = ''
+}
+
+async function submitOptRevert() {
+  optRevertingId.value = optRevertTargetId.value
+  optGenerateError.value = ''
+  try {
+    await revertOptimizationSuggestion(optRevertTargetId.value, optRevertReasonDraft.value, currentWorkspaceId.value)
+    closeOptRevert()
+    await loadOptSuggestions()
+    await loadOptStats()
+    await loadOptAppliedChanges()
+    await loadOptActiveOverrides()
+  } catch (err) {
+    optGenerateError.value = extractApiError(err) || '回滚优化建议失败'
+  } finally {
+    optRevertingId.value = ''
+  }
+}
+
+async function loadOptActiveOverrides() {
+  optActiveOverridesLoading.value = true
+  optActiveOverridesError.value = ''
+  try {
+    optActiveOverrides.value = await fetchActiveOverrides(currentWorkspaceId.value)
+  } catch (err) {
+    optActiveOverridesError.value = extractApiError(err) || '加载生效中 override 失败'
+    optActiveOverrides.value = []
+  } finally {
+    optActiveOverridesLoading.value = false
+  }
+}
+
+async function switchOptTab(tab) {
+  optActiveTab.value = tab
+  if (tab === 'active' && optActiveOverrides.value.length === 0) {
+    await loadOptActiveOverrides()
+  }
+}
+
+function switchStructuredTab(tab) {
+  structuredActiveTab.value = tab
+  if (tab === 'entities' && structuredEntities.value.length === 0 && !structuredEntitiesLoading.value) {
+    loadStructuredEntities()
+  }
+  if (tab === 'relationships' && structuredRelationships.value.length === 0 && !structuredRelationshipsLoading.value) {
+    loadStructuredRelationships()
+  }
+}
+
+function layerStatusLabel(status) {
+  if (status === 'implemented') return '已实现'
+  if (status === 'partial') return '部分实现'
+  return '规划中'
+}
+
+function buildSelectedKnowledgeHits() {
+  if (!useKnowledge.value) return []
+  if (!knowledgeRecommendations.value.length) return null
+  const selected = knowledgeRecommendations.value.filter((hit) =>
+    selectedKnowledgeHitIds.value.has(hit.chunk_id)
+  )
+  return selected.map((hit) => ({
+    document_id: hit.document_id,
+    document_title: hit.document_title,
+    chunk_id: hit.chunk_id,
+    chunk_text: hit.chunk_text,
+    score: hit.score,
+    matched_terms: hit.matched_terms || [],
+    reason: hit.reason || '',
+    document_category: hit.document_category || '未分类',
+  }))
 }
 
 async function loadDemoCase(forceNew) {
@@ -2413,6 +3759,9 @@ function formatApiError(error) {
 onMounted(() => {
   refreshList()
   refreshProviderDiagnostics({ quiet: true })
+  loadKnowledgeLayers()
+  loadStructuredEntities()
+  loadStructuredRelationships()
 })
 </script>
 
@@ -4285,4 +5634,99 @@ button:disabled {
     justify-self: start;
   }
 }
+
+/* 私有知识库命中展示 */
+.knowledge-hits-section { border-left: 3px solid #2575fc; }
+.knowledge-hits-note { font-size: 12px; color: #666; margin: 4px 0 8px; }
+.knowledge-hit-row { border: 1px solid #eee; border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; }
+.knowledge-hit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.knowledge-hit-head strong { font-size: 13px; }
+.knowledge-hit-score { font-size: 12px; font-weight: 600; color: #2575fc; }
+.knowledge-hit-text { font-size: 12px; line-height: 1.5; margin: 4px 0; }
+.knowledge-hit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.knowledge-tag { font-size: 11px; background: #eef; color: #448; border-radius: 4px; padding: 1px 6px; }
+.knowledge-category-tag { font-size: 11px; font-weight: 600; background: #2575fc; color: #fff; border-radius: 4px; padding: 1px 6px; }
+.knowledge-doc-tag { font-size: 11px; background: #eef; color: #448; border-radius: 4px; padding: 1px 6px; }
+.knowledge-hit-title-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.knowledge-hit-meta small { font-size: 11px; color: #999; flex-basis: 100%; margin-top: 2px; }
+
+/* Task package 10: 推荐资料面板 */
+.knowledge-recommend-box { margin-top: 12px; padding: 10px 12px; border: 1px solid #e3e8f0; border-radius: 8px; background: #fafbff; }
+.knowledge-recommend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.knowledge-use-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #333; cursor: pointer; }
+.knowledge-use-toggle input { cursor: pointer; }
+.knowledge-recommend-list { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.knowledge-recommend-hint { font-size: 12px; color: #888; margin: 0 0 4px 0; }
+.knowledge-recommend-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid #eef; border-radius: 6px; background: #fff; cursor: pointer; }
+.knowledge-recommend-item:hover { border-color: #c8d4f0; }
+.knowledge-recommend-item input { margin-top: 3px; cursor: pointer; }
+
+/* Task package 14: 五层知识系统概览 */
+.knowledge-layers-box { margin-top: 12px; padding: 10px 12px; border: 1px solid #e3e8f0; border-radius: 8px; background: #fafbff; }
+.knowledge-layers-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.knowledge-layers-list { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.knowledge-layer-item { padding: 8px 10px; border: 1px solid #eef; border-radius: 6px; background: #fff; }
+.knowledge-layer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.knowledge-layer-index { font-size: 11px; font-weight: 700; background: #2575fc; color: #fff; border-radius: 4px; padding: 1px 6px; }
+.knowledge-layer-name { font-size: 13px; }
+.knowledge-layer-status { font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+.knowledge-layer-status.status-implemented { background: #e6f7ed; color: #1a7f3a; }
+.knowledge-layer-status.status-partial { background: #fff7e6; color: #b8860b; }
+.knowledge-layer-status.status-planned { background: #f0f0f0; color: #888; }
+.knowledge-layer-desc { font-size: 12px; color: #555; margin: 4px 0 0 0; line-height: 1.5; }
+.knowledge-layer-extra { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #eee; }
+.knowledge-layer-extra p { font-size: 12px; color: #666; margin: 2px 0; line-height: 1.5; }
+.knowledge-recommend-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.knowledge-recommend-text strong { font-size: 13px; color: #222; }
+.knowledge-recommend-text em { font-size: 11px; color: #2575fc; font-style: normal; }
+.knowledge-recommend-text code { font-size: 11px; color: #666; background: #f5f7fa; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+
+/* Task package 15: 结构化知识（实体/关系） */
+.structured-knowledge-box { margin-top: 12px; padding: 10px 12px; border: 1px solid #e3e8f0; border-radius: 8px; background: #fafbff; }
+.structured-knowledge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.structured-knowledge-title { font-size: 13px; font-weight: 600; color: #333; }
+.structured-knowledge-tabs { display: flex; gap: 6px; }
+.structured-knowledge-tabs .tab-active { background: #2575fc; color: #fff; border-color: #2575fc; }
+.structured-tab-panel { margin-top: 10px; }
+.entity-list, .relationship-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
+.entity-item, .relationship-item { padding: 8px 10px; border: 1px solid #eef; border-radius: 6px; background: #fff; }
+.entity-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.entity-item-head strong { font-size: 13px; color: #222; }
+.entity-type-badge { font-size: 11px; font-weight: 600; background: #eef; color: #448; border-radius: 4px; padding: 1px 6px; }
+.entity-desc { font-size: 12px; color: #555; margin: 4px 0 0 0; line-height: 1.5; }
+.entity-aliases { margin: 2px 0 0 0; }
+.entity-aliases small { font-size: 11px; color: #888; }
+.entity-item-actions, .relationship-item-actions { display: flex; gap: 6px; margin-top: 6px; }
+.relationship-item-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: #222; }
+.rel-arrow { font-size: 11px; color: #2575fc; font-weight: 600; }
+.relationship-desc { font-size: 12px; color: #555; margin: 4px 0 0 0; line-height: 1.5; }
+.entity-form, .relationship-form { margin-top: 12px; padding: 10px; border: 1px dashed #d0d8e8; border-radius: 6px; background: #f9faff; }
+.entity-form h4, .relationship-form h4 { margin: 0 0 8px 0; font-size: 13px; color: #333; }
+.form-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.form-row label { font-size: 12px; color: #555; }
+.form-row label em { color: #d33; font-style: normal; margin-left: 2px; }
+.form-row input, .form-row select, .form-row textarea { font-size: 13px; padding: 6px 8px; border: 1px solid #d0d8e8; border-radius: 4px; background: #fff; }
+.form-row textarea { resize: vertical; }
+.form-actions { display: flex; gap: 6px; }
+.compact-button { font-size: 12px; padding: 3px 10px; }
+/* Task package 17: Agent 优化层样式 */
+.layer-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.filter-select { font-size: 12px; padding: 4px 8px; border: 1px solid #d0d8e8; border-radius: 4px; background: #fff; }
+.entity-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.entity-actions .ghost-button { font-size: 12px; padding: 3px 10px; }
+.entity-actions .ghost-button.danger { color: #d33; border-color: #e8d0d0; }
+.status-pending { background: #fff3cd; color: #856404; }
+.status-approved { background: #d4edda; color: #155724; }
+.status-rejected { background: #f8d7da; color: #721c24; }
+.status-applied { background: #cce5ff; color: #004085; }
+.priority-high { background: #f8d7da; color: #721c24; }
+.priority-medium { background: #fff3cd; color: #856404; }
+.priority-low { background: #e2e3e5; color: #383d41; }
+.opt-detail-panel { margin-top: 12px; padding: 12px; border: 1px solid #d0d8e8; border-radius: 6px; background: #f9faff; }
+.opt-detail-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.opt-form-row { display: flex; gap: 16px; margin-bottom: 8px; }
+.opt-form-row label { font-size: 13px; color: #333; display: flex; align-items: center; gap: 4px; }
+.opt-textarea { width: 100%; font-size: 12px; font-family: 'Courier New', monospace; padding: 8px; border: 1px solid #d0d8e8; border-radius: 4px; background: #fff; resize: vertical; margin-bottom: 8px; box-sizing: border-box; }
+.opt-config-block { background: #f5f5f5; padding: 8px; border-radius: 4px; font-size: 11px; font-family: 'Courier New', monospace; overflow: auto; max-height: 200px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+.layer-status-implemented { background: #d4edda; color: #155724; }
 </style>

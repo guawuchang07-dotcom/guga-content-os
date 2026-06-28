@@ -1,4 +1,4 @@
-"""
+﻿"""
 FastAPI 应用入口
 AI 内容运营助手后端服务 (v1.1 - 添加日志系统)
 """
@@ -36,6 +36,9 @@ from app.api.v1.platform import router as platform_router
 from app.api.v1.calendar import router as calendar_router
 from app.api.v1.image_model import router as image_model_router
 from app.api.v1.prompt import router as prompt_router
+from app.api.v1.guga_knowledge import router as guga_knowledge_router
+from app.api.v1.agent_optimization import router as agent_optimization_router
+from app.api.v1.guga_agent_config import router as guga_agent_config_router
 
 # 初始化日志系统（在导入其他模块之前）
 setup_logging(
@@ -188,6 +191,9 @@ app.include_router(image_model_router, prefix="/api/v1")
 app.include_router(platform_router, prefix="/api/v1")
 app.include_router(calendar_router, prefix="/api/v1")
 app.include_router(prompt_router, prefix="/api/v1")
+app.include_router(guga_knowledge_router, prefix="/api/v1")
+app.include_router(agent_optimization_router, prefix="/api/v1")
+app.include_router(guga_agent_config_router, prefix="/api/v1")
 
 # 挂载静态文件目录（用于访问生成的图片）
 static_dir = Path(__file__).parent.parent / "static"

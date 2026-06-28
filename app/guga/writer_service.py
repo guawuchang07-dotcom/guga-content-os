@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.guga.account_loader import GugaAccountRules
+from app.guga.agent_config import agent_config_snapshot, build_agent_prompt_section
 from app.guga.artifacts import GugaArtifactStore
 from app.providers.claude_writer import ClaudeWriterProvider, build_guga_writer_messages
 
@@ -22,7 +23,7 @@ DEFAULT_PLATFORMS = ["xiaohongshu", "wechat", "douyin", "x-twitter"]
 PLATFORM_LABELS = {
     "xiaohongshu": "小红书",
     "wechat": "公众号",
-    "douyin": "抖音图文",
+    "douyin": "鎶栭煶鍥炬枃",
     "x-twitter": "X/Twitter",
 }
 
@@ -55,10 +56,20 @@ class GugaWriterService:
         *,
         artifact_store: GugaArtifactStore | None = None,
         provider: ClaudeWriterProvider | None = None,
+        agent_config: dict[str, Any] | None = None,
+        optimization_overrides: list[dict[str, Any]] | None = None,
     ):
         self.rules = rules
         self.store = artifact_store or GugaArtifactStore()
         self.provider = provider or ClaudeWriterProvider()
+        # active optimization overrides (from AgentOptimizationManager.list_active_overrides)
+        # Each override has a "config" dict with a "kind" field:
+        #   - prompt_append: extra instructions appended to article prompt
+        #   - retrieval_weights: weight overrides for KnowledgeRetrieval
+        #   - content_gap_flag / coaching_tip / generic: metadata-only, no prompt effect
+        self.agent_config: dict[str, Any] = agent_config or {}
+        self.agent_config_snapshot = agent_config_snapshot(self.agent_config)
+        self.optimization_overrides: list[dict[str, Any]] = optimization_overrides or []
 
     async def run_staged_writing(
         self,
@@ -128,6 +139,7 @@ class GugaWriterService:
                 "elapsed_ms": provider_status["stages"].get("stage_1_article", {}).get("elapsed_ms"),
                 "usage": provider_status["stages"].get("stage_1_article", {}).get("usage", {}),
                 "provider_error": provider_status["stages"].get("stage_1_article", {}).get("error", ""),
+                "agent_config": self.agent_config_snapshot,
             },
         )
 
@@ -185,6 +197,7 @@ class GugaWriterService:
                     "elapsed_ms": provider_status["stages"].get(f"stage_2_{platform}", {}).get("elapsed_ms"),
                     "usage": provider_status["stages"].get(f"stage_2_{platform}", {}).get("usage", {}),
                     "provider_error": provider_status["stages"].get(f"stage_2_{platform}", {}).get("error", ""),
+                    "agent_config": self.agent_config_snapshot,
                 },
             )
             platform_refs[platform] = artifact.ref
@@ -297,25 +310,53 @@ class GugaWriterService:
             redacted = redacted.replace(secret, "[REDACTED]")
         return redacted[:1000]
 
+    def _collect_prompt_extras(self) -> list[str]:
+        """
+        Collect approved prompt_append optimization instructions.
+
+        Returns de-duplicated extra instruction text.
+        """
+        extras: list[str] = []
+        seen: set[str] = set()
+        for ov in self.optimization_overrides:
+            config = ov.get("config", {}) if isinstance(ov, dict) else {}
+            if config.get("kind") != "prompt_append":
+                continue
+            text = (config.get("extra_instructions") or "").strip()
+            if text and text not in seen:
+                seen.add(text)
+                extras.append(text)
+        return extras
+
     def _build_article_prompt(self, selected_topic: dict[str, Any], research_bundle: str) -> str:
         context = self.rules.to_prompt_context()
         compact_research = self._compact_research_context(research_bundle)
         compact_topic = dict(selected_topic)
         if compact_topic.get("raw"):
             compact_topic["raw"] = "[omitted from writing prompt]"
-        return "\n\n".join(
-            [
-                "# Stage 1: Long Article",
-                "Write the main Guga AI Lab article.",
-                "Target length: 1200-1800 Chinese characters. Keep it complete but do not over-expand.",
-                f"Topic Card:\n{json.dumps(compact_topic, ensure_ascii=False, indent=2)}",
-                f"Research Context:\n{compact_research}",
-                f"Account Profile:\n{context['account_profile']}",
-                f"Voice Profile:\n{json.dumps(context['voice_profile'], ensure_ascii=False, indent=2)}",
-                f"Banned Lexicon:\n{json.dumps(context['banned_lexicon'], ensure_ascii=False, indent=2)}",
-                "Rules: do not invent facts; mark uncertain claims as 待验证; use short paragraphs and concrete steps.",
-            ]
-        )
+        parts = [
+            "# Stage 1: Long Article",
+            "Write the main customer-facing article for the selected business scenario.",
+            "Target length: 1200-1800 Chinese characters. Keep it complete but do not over-expand.",
+            f"Topic Card:\n{json.dumps(compact_topic, ensure_ascii=False, indent=2)}",
+            f"Research Context:\n{compact_research}",
+            f"Account Profile:\n{context['account_profile']}",
+            f"Voice Profile:\n{json.dumps(context['voice_profile'], ensure_ascii=False, indent=2)}",
+            f"Banned Lexicon:\n{json.dumps(context['banned_lexicon'], ensure_ascii=False, indent=2)}",
+            "Rules: do not invent facts; mark uncertain claims as 待验证; use short paragraphs and concrete steps.",
+        ]
+        agent_section = build_agent_prompt_section(self.agent_config, self.optimization_overrides)
+        if agent_section:
+            parts.append(agent_section)
+        # 鍚堝苟 optimization overrides 涓殑 prompt_append 鎸囦护
+        prompt_extras = self._collect_prompt_extras()
+        if prompt_extras:
+            parts.append(
+                "# Optimization Overrides (Agent Optimization Layer)\n"
+                "Approved administrator optimization instructions; follow them during writing:\n"
+                + "\n".join(f"- {extra}" for extra in prompt_extras)
+            )
+        return "\n\n".join(parts)
 
     def _compact_research_context(self, research_bundle: str, *, max_chars: int = 4_500) -> str:
         try:
@@ -327,6 +368,7 @@ class GugaWriterService:
         claims = data.get("preliminary_claims", []) if isinstance(data, dict) else []
         sources = data.get("source_summary", {}) if isinstance(data, dict) else {}
         segments = data.get("pasted_source_segments", []) if isinstance(data, dict) else []
+        knowledge_hits = data.get("knowledge_hits", []) if isinstance(data, dict) else []
 
         compact = {
             "input_summary": {
@@ -335,6 +377,7 @@ class GugaWriterService:
             },
             "source_summary": sources,
             "key_source_excerpt": "",
+            "knowledge_hits": [],
             "claims_to_handle_carefully": [],
         }
         if segments:
@@ -352,6 +395,18 @@ class GugaWriterService:
             }
             for claim in claims[:5]
             if isinstance(claim, dict)
+        ]
+        compact["knowledge_hits"] = [
+            {
+                "document_title": str(hit.get("document_title") or "")[:120],
+                "document_category": str(hit.get("document_category") or "")[:80],
+                "document_tags": [str(tag)[:40] for tag in (hit.get("document_tags") or [])[:8]],
+                "matched_terms": [str(term)[:40] for term in (hit.get("matched_terms") or [])[:8]],
+                "chunk_text": str(hit.get("chunk_text") or "")[:500],
+                "reason": str(hit.get("reason") or "")[:260],
+            }
+            for hit in knowledge_hits[:5]
+            if isinstance(hit, dict)
         ]
         return json.dumps(compact, ensure_ascii=False, indent=2)[:max_chars]
 
@@ -371,16 +426,26 @@ class GugaWriterService:
             ),
             "douyin": "Write image-text post copy only. Do not generate a short-video script.",
         }
-        return "\n\n".join(
-            [
-                f"# Stage 2: Platform Adaptation for {platform}",
-                f"Topic Card:\n{json.dumps(selected_topic, ensure_ascii=False, indent=2)}",
-                "Rewrite the main article for this platform. Reorganize for platform behavior; do not mechanically shorten.",
-                PLATFORM_DRAFT_RULES.get(platform, ""),
-                platform_rules.get(platform, ""),
-                f"Main Article:\n{article}",
-            ]
-        )
+        parts = [
+            f"# Stage 2: Platform Adaptation for {platform}",
+            f"Topic Card:\n{json.dumps(selected_topic, ensure_ascii=False, indent=2)}",
+            "Rewrite the main article for this platform. Reorganize for platform behavior; do not mechanically shorten.",
+            PLATFORM_DRAFT_RULES.get(platform, ""),
+            platform_rules.get(platform, ""),
+            "Platform rewrite must also follow the saved customer Agent settings: industry, tone/style, forbidden words, output format, and knowledge-reference policy.",
+        ]
+        agent_section = build_agent_prompt_section(self.agent_config, self.optimization_overrides)
+        if agent_section:
+            parts.append(agent_section)
+        prompt_extras = self._collect_prompt_extras()
+        if prompt_extras:
+            parts.append(
+                "# Optimization Overrides (Agent Optimization Layer)\n"
+                "Approved administrator optimization instructions; follow them during platform adaptation:\n"
+                + "\n".join(f"- {extra}" for extra in prompt_extras)
+            )
+        parts.append(f"Main Article:\n{article}")
+        return "\n\n".join(parts)
 
     def _metadata_from_topic(self, selected_topic: dict[str, Any], article: str) -> dict[str, Any]:
         title = str(selected_topic.get("title") or "咕嘎选题")
@@ -415,12 +480,12 @@ class GugaWriterService:
             [
                 f"# {title}",
                 "",
-                "先说结论：这是一份咕嘎内容工作流的占位主稿。",
+                "先说结论：这是一份本地内容工作流的占位主稿。",
                 "",
                 f"- 真实性标签：{selected_topic.get('truth_label', '待验证')}",
                 f"- Research Bundle：{research_bundle_ref}",
                 "- 当前还没有调用 Sonnet，因为写稿 Provider 尚未配置或调用失败。",
-                "- 后续接入真实资料搜索后，这里会替换为 Stage 1 长文。",
+                "- 后续接入真实资料检索后，这里会替换为 Stage 1 长文。",
                 "",
                 "## 待验证",
                 "",

@@ -1438,10 +1438,22 @@ class PosterService:
         """将 /static/... URL 或本地相对路径解析为项目内文件路径。"""
         if not url_or_path or url_or_path.startswith(("http://", "https://", "data:")):
             return None
-        path = Path(url_or_path)
+        raw_path = url_or_path.strip()
+        normalized = raw_path.replace("\\", "/")
+        path = Path(raw_path)
         if path.is_absolute():
-            return self.project_root / str(path).lstrip("/")
-        return self.project_root / path
+            candidate = path
+        elif normalized.startswith("/"):
+            candidate = self.project_root / normalized.lstrip("/")
+        else:
+            candidate = self.project_root / raw_path
+
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(self.project_root.resolve())
+        except (OSError, ValueError):
+            return None
+        return resolved
 
 
 # ======================== 单例实例 ========================

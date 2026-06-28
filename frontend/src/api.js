@@ -151,17 +151,22 @@ export async function deleteThread(threadId) {
  */
 // ============== Guga Content OS API ==============
 
-export async function startGugaWorkflow(topicDirection) {
+export async function startGugaWorkflow(topicDirection, options = {}) {
   const res = await api.post('/guga-workflow/start', {
-    topic_direction: topicDirection
+    topic_direction: topicDirection,
+    use_knowledge: options.useKnowledge ?? null,
+    selected_knowledge_hits: options.selectedKnowledgeHits ?? null
   })
   return res.data
 }
 
-export async function startRealGugaArticle(topicDirection, confirmCost = true) {
+export async function startRealGugaArticle(topicDirection, confirmCost = true, options = {}) {
   const res = await api.post('/guga-workflow/start-real-article', {
     topic_direction: topicDirection,
-    confirm_cost: confirmCost
+    confirm_cost: confirmCost,
+    use_knowledge: options.useKnowledge ?? null,
+    selected_knowledge_hits: options.selectedKnowledgeHits ?? null,
+    workspace_id: options.workspaceId ?? null
   }, { timeout: 360000 })
   return res.data
 }
@@ -171,15 +176,20 @@ export async function startRealGugaContentPackage(topicDirection, options = {}) 
     topic_direction: topicDirection,
     confirm_cost: options.confirmCost ?? true,
     targets: options.targets || ['xiaohongshu', 'wechat', 'douyin', 'x-twitter'],
-    generate_cover: options.generateCover ?? true
+    generate_cover: options.generateCover ?? true,
+    use_knowledge: options.useKnowledge ?? null,
+    selected_knowledge_hits: options.selectedKnowledgeHits ?? null,
+    workspace_id: options.workspaceId ?? null
   }, { timeout: 900000 })
   return res.data
 }
 
-export async function buildGugaAgentBrief(topicDirection, confirmCost = false) {
+export async function buildGugaAgentBrief(topicDirection, confirmCost = false, options = {}) {
   const res = await api.post('/guga-workflow/agent/brief', {
     topic_direction: topicDirection,
-    confirm_cost: confirmCost
+    confirm_cost: confirmCost,
+    use_knowledge: options.useKnowledge ?? null,
+    selected_knowledge_hits: options.selectedKnowledgeHits ?? null
   }, { timeout: 180000 })
   return res.data
 }
@@ -1225,5 +1235,489 @@ export async function publishPrompt(id) {
  */
 export async function forkPrompt(id) {
   const res = await api.post(`/prompts/${id}/fork`)
+  return res.data
+}
+
+
+// ============== 私有知识库 ==============
+
+/**
+ * 构造 workspace_id 查询参数（仅在传入时附加）
+ * @param {string} [workspaceId]
+ * @returns {Object}
+ */
+function _wsParams(workspaceId) {
+  return workspaceId ? { workspace_id: workspaceId } : {}
+}
+
+/**
+ * 列出知识库文档
+ * @param {string} [workspaceId] - 工作空间 ID，不传则使用默认知识库
+ */
+export async function listKnowledgeDocuments(workspaceId) {
+  const res = await api.get('/guga-knowledge/documents', { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 导入知识库文档
+ * @param {Object} data - { title, content, source_type?, tags? }
+ * @param {string} [workspaceId] - 工作空间 ID，不传则使用默认知识库
+ */
+export async function createKnowledgeDocument(data, workspaceId) {
+  const res = await api.post('/guga-knowledge/documents', data, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 关键词搜索知识库切片
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function searchKnowledge(q, limit = 50, workspaceId) {
+  const res = await api.get('/guga-knowledge/search', { params: { q, limit, ..._wsParams(workspaceId) } })
+  return res.data
+}
+
+/**
+ * RAG 检索知识库（结构化打分结果）
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function retrieveKnowledge(q, limit = 20, workspaceId) {
+  const res = await api.get('/guga-knowledge/retrieve', { params: { q, limit, ..._wsParams(workspaceId) } })
+  return res.data
+}
+
+/**
+ * 任务包 10：生成前推荐引用资料（复用 retrieve 打分，返回候选命中供用户勾选）
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function recommendKnowledge(q, limit = 10, workspaceId) {
+  const res = await api.get('/guga-knowledge/recommend', { params: { q, limit, ..._wsParams(workspaceId) } })
+  return res.data
+}
+
+/**
+ * 任务包 14：获取五层知识系统架构说明
+ */
+export async function fetchKnowledgeLayers() {
+  const res = await api.get('/guga-knowledge/layers')
+  return res.data
+}
+
+/**
+ * 任务包 15：结构化知识层 — 实体 / 关系 API
+ */
+
+/**
+ * 列出实体，可按类型过滤
+ * @param {string} [workspaceId] - 工作空间 ID
+ * @param {string} [entityType] - 按实体类型过滤
+ */
+export async function fetchEntities(workspaceId, entityType) {
+  const params = { ..._wsParams(workspaceId) }
+  if (entityType) params.entity_type = entityType
+  const res = await api.get('/guga-knowledge/entities', { params })
+  return res.data
+}
+
+/**
+ * 创建实体
+ * @param {Object} data - { name, type, attributes?, source_document_ids? }
+ * @param {string} [workspaceId]
+ */
+export async function createEntity(data, workspaceId) {
+  const res = await api.post('/guga-knowledge/entities', data, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 更新实体
+ * @param {string} entityId
+ * @param {Object} payload - { name?, type?, attributes?, source_document_ids? }
+ * @param {string} [workspaceId]
+ */
+export async function updateEntity(entityId, payload, workspaceId) {
+  const res = await api.put(`/guga-knowledge/entities/${encodeURIComponent(entityId)}`, payload, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 删除实体（级联删除关联关系）
+ * @param {string} entityId
+ * @param {string} [workspaceId]
+ */
+export async function deleteEntity(entityId, workspaceId) {
+  const res = await api.delete(`/guga-knowledge/entities/${encodeURIComponent(entityId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 列出关系，可按关系类型或涉及实体过滤
+ * @param {string} [workspaceId]
+ * @param {Object} [filters] - { relation_type?, entity_id? }
+ */
+export async function fetchRelationships(workspaceId, filters) {
+  const params = { ..._wsParams(workspaceId) }
+  if (filters) {
+    if (filters.relation_type) params.relation_type = filters.relation_type
+    if (filters.entity_id) params.entity_id = filters.entity_id
+  }
+  const res = await api.get('/guga-knowledge/relationships', { params })
+  return res.data
+}
+
+/**
+ * 创建关系
+ * @param {Object} data - { source_entity_id, target_entity_id, relation_type, attributes? }
+ * @param {string} [workspaceId]
+ */
+export async function createRelationship(data, workspaceId) {
+  const res = await api.post('/guga-knowledge/relationships', data, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 删除关系
+ * @param {string} relationshipId
+ * @param {string} [workspaceId]
+ */
+export async function deleteRelationship(relationshipId, workspaceId) {
+  const res = await api.delete(`/guga-knowledge/relationships/${encodeURIComponent(relationshipId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 查看文档详情（含原文与切片）
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function getKnowledgeDocumentDetail(documentId, workspaceId) {
+  const res = await api.get(`/guga-knowledge/documents/${encodeURIComponent(documentId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 删除知识库文档
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function deleteKnowledgeDocument(documentId, workspaceId) {
+  const res = await api.delete(`/guga-knowledge/documents/${encodeURIComponent(documentId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 更新文档元信息（title / category / tags），不改正文
+ * @param {string} documentId
+ * @param {Object} payload - { title?, category?, tags? }
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function updateKnowledgeDocument(documentId, payload, workspaceId) {
+  const res = await api.patch(`/guga-knowledge/documents/${encodeURIComponent(documentId)}`, payload, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 重新自动分类 / 打标签
+ * @param {string} [workspaceId] - 工作空间 ID
+ */
+export async function reclassifyKnowledgeDocument(documentId, workspaceId) {
+  const res = await api.post(`/guga-knowledge/documents/${encodeURIComponent(documentId)}/reclassify`, null, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 任务包 11：上传文件导入知识库（支持 txt/md/docx/pdf）
+ * @param {File} file - 浏览器 File 对象
+ * @param {Object} options - { title?, category?, tags?, workspaceId? }
+ * @returns {Promise<Object>} 上传响应
+ */
+export async function uploadKnowledgeFile(file, options = {}) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const params = {}
+  if (options.title) params.title = options.title
+  if (options.category) params.category = options.category
+  if (options.tags) params.tags = options.tags
+  if (options.workspaceId) params.workspace_id = options.workspaceId
+  const res = await api.post('/guga-knowledge/documents/upload', formData, {
+    params,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+  return res.data
+}
+
+/**
+ * 导出指定 workspace 的全部知识库（文档 + chunks），用于迁移/备份
+ * @param {string} workspaceId - 工作空间 ID（必填）
+ * @returns {Promise<Object>} 导出数据
+ */
+export async function uploadKnowledgeMedia(file, options = {}) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const params = {}
+  if (options.title) params.title = options.title
+  if (options.category) params.category = options.category
+  if (options.tags) params.tags = options.tags
+  params.workspace_id = options.workspaceId || 'default'
+  const res = await api.post('/guga-knowledge/upload-media', formData, {
+    params,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+  return res.data
+}
+
+export async function exportKnowledgeWorkspace(workspaceId) {
+  const res = await api.get('/guga-knowledge/export', { params: { workspace_id: workspaceId } })
+  return res.data
+}
+
+/**
+ * 任务包 16：员工使用记录层 — 使用记录 API
+ */
+
+/**
+ * 列出使用记录，可按员工/动作/文档过滤
+ * @param {string} [workspaceId]
+ * @param {Object} [filters] - { employee_id?, action?, document_id?, limit? }
+ */
+export async function fetchUsageRecords(workspaceId, filters) {
+  const params = { ..._wsParams(workspaceId) }
+  if (filters) {
+    if (filters.employee_id) params.employee_id = filters.employee_id
+    if (filters.action) params.action = filters.action
+    if (filters.document_id) params.document_id = filters.document_id
+    if (filters.limit) params.limit = filters.limit
+  }
+  const res = await api.get('/guga-knowledge/usage-records', { params })
+  return res.data
+}
+
+/**
+ * 创建使用记录
+ * @param {Object} data - { employee_id, employee_name, action, document_id?, knowledge_chunk?, generated_content?, feedback?, quality_score? }
+ * @param {string} [workspaceId]
+ */
+export async function createUsageRecord(data, workspaceId) {
+  const res = await api.post('/guga-knowledge/usage-records', data, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 获取使用记录统计摘要
+ * @param {string} [workspaceId]
+ */
+export async function fetchUsageStats(workspaceId) {
+  const res = await api.get('/guga-knowledge/usage-records/stats', { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 查询单条使用记录
+ * @param {string} recordId
+ * @param {string} [workspaceId]
+ */
+export async function getUsageRecord(recordId, workspaceId) {
+  const res = await api.get(`/guga-knowledge/usage-records/${encodeURIComponent(recordId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 更新使用记录（补充反馈和评分）
+ * @param {string} recordId
+ * @param {Object} payload - { feedback?, quality_score?, generated_content? }
+ * @param {string} [workspaceId]
+ */
+export async function updateUsageRecord(recordId, payload, workspaceId) {
+  const res = await api.put(`/guga-knowledge/usage-records/${encodeURIComponent(recordId)}`, payload, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 删除使用记录
+ * @param {string} recordId
+ * @param {string} [workspaceId]
+ */
+export async function deleteUsageRecord(recordId, workspaceId) {
+  const res = await api.delete(`/guga-knowledge/usage-records/${encodeURIComponent(recordId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 任务包 17：Agent 优化层 — 优化建议 API
+ */
+
+/**
+ * 自动生成 Agent 优化建议（分析使用记录）
+ * @param {string} [workspaceId]
+ * @returns {Promise<Object>} { generated: Array, count: number }
+ */
+export async function generateOptimizationSuggestions(workspaceId) {
+  const res = await api.post('/agent-optimizations/generate', {}, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 列出优化建议，可按状态/类型/员工/优先级过滤
+ * @param {string} [workspaceId]
+ * @param {Object} [filters] - { status?, type?, target_employee?, priority?, limit? }
+ */
+export async function fetchOptimizationSuggestions(workspaceId, filters) {
+  const params = { ..._wsParams(workspaceId) }
+  if (filters) {
+    if (filters.status) params.status = filters.status
+    if (filters.type) params.type = filters.type
+    if (filters.target_employee) params.target_employee = filters.target_employee
+    if (filters.priority) params.priority = filters.priority
+    if (filters.limit) params.limit = filters.limit
+  }
+  const res = await api.get('/agent-optimizations', { params })
+  return res.data
+}
+
+/**
+ * 获取优化建议统计摘要
+ * @param {string} [workspaceId]
+ */
+export async function fetchOptimizationStats(workspaceId) {
+  const res = await api.get('/agent-optimizations/stats', { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 查询单条优化建议
+ * @param {string} suggestionId
+ * @param {string} [workspaceId]
+ */
+export async function getOptimizationSuggestion(suggestionId, workspaceId) {
+  const res = await api.get(`/agent-optimizations/${encodeURIComponent(suggestionId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 管理员审核建议（approved / rejected）
+ * @param {string} suggestionId
+ * @param {Object} payload - { decision, admin_note? }
+ * @param {string} [workspaceId]
+ */
+export async function reviewOptimizationSuggestion(suggestionId, payload, workspaceId) {
+  const res = await api.post(`/agent-optimizations/${encodeURIComponent(suggestionId)}/review`, payload, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 应用已批准的建议
+ * @param {string} suggestionId
+ * @param {Object} [appliedConfig] - 应用时保存的配置快照
+ * @param {string} [workspaceId]
+ */
+export async function applyOptimizationSuggestion(suggestionId, appliedConfig, workspaceId) {
+  const res = await api.post(
+    `/agent-optimizations/${encodeURIComponent(suggestionId)}/apply`,
+    { applied_config: appliedConfig || null },
+    { params: _wsParams(workspaceId) }
+  )
+  return res.data
+}
+
+/**
+ * 删除优化建议（仅允许删除 pending 或 rejected 状态）
+ * @param {string} suggestionId
+ * @param {string} [workspaceId]
+ */
+export async function deleteOptimizationSuggestion(suggestionId, workspaceId) {
+  const res = await api.delete(`/agent-optimizations/${encodeURIComponent(suggestionId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 已应用变更日志
+ * @param {string} [workspaceId]
+ * @param {number} [limit]
+ */
+export async function fetchAppliedChanges(workspaceId, limit) {
+  const params = { ..._wsParams(workspaceId) }
+  if (limit) params.limit = limit
+  const res = await api.get('/agent-optimizations/applied-changes', { params })
+  return res.data
+}
+
+/**
+ * 回滚已应用的建议（停用对应 override）
+ * @param {string} suggestionId
+ * @param {string} [reason]
+ * @param {string} [workspaceId]
+ */
+export async function revertOptimizationSuggestion(suggestionId, reason, workspaceId) {
+  const res = await api.post(
+    `/agent-optimizations/${encodeURIComponent(suggestionId)}/revert`,
+    { reason: reason || null },
+    { params: _wsParams(workspaceId) }
+  )
+  return res.data
+}
+
+/**
+ * 获取当前生效的 override 列表（可按员工过滤）
+ * @param {string} [workspaceId]
+ * @param {string} [targetEmployee]
+ */
+export async function fetchActiveOverrides(workspaceId, targetEmployee) {
+  const params = { ..._wsParams(workspaceId) }
+  if (targetEmployee) params.target_employee = targetEmployee
+  const res = await api.get('/agent-optimizations/active-overrides', { params })
+  return res.data
+}
+
+
+/**
+ * 获取客户可配置 Agent 设置
+ * @param {string} agentId
+ * @param {string} [workspaceId]
+ */
+export async function getAgentConfig(agentId = 'content_writer', workspaceId) {
+  const res = await api.get(`/guga-agent-config/${encodeURIComponent(agentId)}`, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 保存客户可配置 Agent 设置
+ * @param {string} agentId
+ * @param {Object} payload
+ * @param {string} [workspaceId]
+ */
+export async function saveAgentConfig(agentId = 'content_writer', payload, workspaceId) {
+  const res = await api.put(`/guga-agent-config/${encodeURIComponent(agentId)}`, payload, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 恢复客户可配置 Agent 默认设置
+ * @param {string} agentId
+ * @param {string} [workspaceId]
+ */
+export async function resetAgentConfig(agentId = 'content_writer', workspaceId) {
+  const res = await api.post(`/guga-agent-config/${encodeURIComponent(agentId)}/reset`, {}, { params: _wsParams(workspaceId) })
+  return res.data
+}
+
+/**
+ * 列出内置 Agent 角色方案
+ */
+export async function listAgentConfigPresets() {
+  const res = await api.get('/guga-agent-config/presets')
+  return res.data?.presets || res.data || []
+}
+
+/**
+ * 应用内置 Agent 角色方案
+ * @param {string} agentId
+ * @param {string} presetId
+ * @param {string} [workspaceId]
+ */
+export async function applyAgentConfigPreset(agentId = 'content_writer', presetId, workspaceId) {
+  const res = await api.post(
+    `/guga-agent-config/${encodeURIComponent(agentId)}/apply-preset/${encodeURIComponent(presetId)}`,
+    {},
+    { params: _wsParams(workspaceId) }
+  )
   return res.data
 }

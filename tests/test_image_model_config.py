@@ -34,7 +34,7 @@ class ImageModelApiTests(unittest.TestCase):
     def test_image_model_router_is_registered(self):
         from app.main import app
 
-        paths = {route.path for route in app.routes}
+        paths = set(app.openapi()["paths"].keys())
 
         self.assertIn("/api/v1/image-models/list", paths)
 

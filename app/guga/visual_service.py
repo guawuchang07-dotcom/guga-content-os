@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.guga.account_loader import GugaAccountRules
+from app.guga.agent_config import agent_config_snapshot
 from app.guga.artifacts import GugaArtifactStore
 from app.guga.visual_planner import GugaVisualPlanner, VisualPlan
 from app.providers.guga_image import GugaImageProvider
@@ -40,10 +41,13 @@ class GugaVisualService:
         *,
         artifact_store: GugaArtifactStore | None = None,
         image_provider: GugaImageProvider | None = None,
+        agent_config: dict[str, Any] | None = None,
     ):
         self.rules = rules
         self.store = artifact_store or GugaArtifactStore()
-        self.planner = GugaVisualPlanner(rules)
+        self.agent_config = agent_config or {}
+        self.agent_config_snapshot = agent_config_snapshot(self.agent_config)
+        self.planner = GugaVisualPlanner(rules, agent_config=self.agent_config)
         self.image_provider = image_provider or GugaImageProvider()
 
     async def create_visuals(
@@ -84,13 +88,14 @@ class GugaVisualService:
             "article_context_chars": len(str(article_text or "")),
             "source_material_chars": len(str(source_material or "")),
             "plans": [plan.to_dict() for plan in plans],
+            "agent_config": self.agent_config_snapshot,
         }
         plan_artifact = self.store.write_json(
             task_id=task_id,
             kind="visual_plan",
             data=plan_payload,
             version=1,
-            metadata={"platforms": platforms},
+            metadata={"platforms": platforms, "agent_config": self.agent_config_snapshot},
         )
 
         assets: list[dict[str, Any]] = []
@@ -194,6 +199,7 @@ class GugaVisualService:
                         "endpoint": self._redact_provider_error(image.endpoint),
                         "cover_style": plan.cover_style,
                         "visual_plan_ref": plan_artifact.ref,
+                        "agent_config": self.agent_config_snapshot,
                     }
                 )
                 generated_count += 1
@@ -222,7 +228,7 @@ class GugaVisualService:
             kind="generated_assets",
             data=assets,
             version=1,
-            metadata={"visual_plan_ref": plan_artifact.ref, "provider_status": provider_status},
+            metadata={"visual_plan_ref": plan_artifact.ref, "provider_status": provider_status, "agent_config": self.agent_config_snapshot},
         )
         for asset in assets:
             asset.setdefault("assets_ref", assets_artifact.ref)
@@ -256,6 +262,7 @@ class GugaVisualService:
             "aspect_ratio": plan.aspect_ratio,
             "requires_reference_image": plan.requires_reference_image,
             "reference_image": plan.reference_image,
+            "agent_config": self.agent_config_snapshot,
         }
 
     def _allowed_real_platforms(

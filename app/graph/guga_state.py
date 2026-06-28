@@ -70,6 +70,10 @@ class ContentState(TypedDict, total=False):
     metadata: dict[str, Any]
     status: str
 
+    # Task package 10: user-selected knowledge hits
+    use_knowledge: bool
+    selected_knowledge_hits: list[dict[str, Any]]
+
 
 INITIAL_CONTENT_STATE: ContentState = {
     "task_id": "",

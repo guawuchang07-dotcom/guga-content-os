@@ -19,10 +19,13 @@ from langgraph.types import Command, interrupt
 
 from app.core.config import settings
 from app.guga.account_loader import load_guga_account_rules
+from app.guga.agent_config import DEFAULT_AGENT_ID, get_agent_config
+from app.guga.agent_optimization import agent_optimization_for
 from app.guga.artifacts import GugaArtifactStore
 from app.guga.publish_package import GugaPublishPackageService
 from app.guga.quality_service import GugaQualityService
 from app.guga.research_service import build_research_bundle
+from app.guga.knowledge_retrieval import knowledge_retrieval as _knowledge_retrieval_singleton
 from app.guga.topic_service import GugaTopicService
 from app.guga.visual_service import GugaVisualService
 from app.guga.writer_service import DEFAULT_PLATFORMS, GugaWriterService
@@ -99,6 +102,9 @@ async def build_research_bundle_node(state: ContentState) -> dict[str, Any]:
     research_bundle = build_research_bundle(
         state.get("topic_direction", ""),
         selected_topic=selected,
+        knowledge_retrieval=_knowledge_retrieval_singleton,
+        use_knowledge=state.get("use_knowledge"),
+        selected_knowledge_hits=state.get("selected_knowledge_hits"),
     )
     artifact = store.write_json(
         task_id=task_id,
@@ -116,7 +122,15 @@ async def build_research_bundle_node(state: ContentState) -> dict[str, Any]:
 async def run_staged_writing_node(state: ContentState) -> dict[str, Any]:
     rules = load_guga_account_rules()
     store = GugaArtifactStore()
-    service = GugaWriterService(rules, artifact_store=store)
+    workspace_id = state.get("workspace_id")
+    agent_config = get_agent_config(DEFAULT_AGENT_ID, workspace_id)
+    optimization_overrides = agent_optimization_for(workspace_id).get_active_overrides_for()
+    service = GugaWriterService(
+        rules,
+        artifact_store=store,
+        agent_config=agent_config,
+        optimization_overrides=optimization_overrides,
+    )
     result = await service.run_staged_writing(
         task_id=state.get("task_id") or str(uuid.uuid4()),
         selected_topic=state.get("selected_topic", {}),
@@ -205,7 +219,9 @@ async def human_review_content_node(state: ContentState) -> Command[Literal["run
 async def run_visual_generation_node(state: ContentState) -> dict[str, Any]:
     rules = load_guga_account_rules()
     store = GugaArtifactStore()
-    service = GugaVisualService(rules, artifact_store=store)
+    workspace_id = state.get("workspace_id")
+    agent_config = get_agent_config(DEFAULT_AGENT_ID, workspace_id)
+    service = GugaVisualService(rules, artifact_store=store, agent_config=agent_config)
     targets = state.get("publish_targets") or list(state.get("platform_draft_refs", {}).keys()) or DEFAULT_PLATFORMS
     article_text = ""
     article_read_errors: list[dict[str, Any]] = []
@@ -339,8 +355,15 @@ async def get_compiled_guga_graph():
     return build_guga_workflow_graph().compile(checkpointer=checkpointer)
 
 
-def initial_guga_state(*, topic_direction: str, user_id: str = "", thread_id: str = "") -> ContentState:
-    return {
+def initial_guga_state(
+    *,
+    topic_direction: str,
+    user_id: str = "",
+    thread_id: str = "",
+    use_knowledge: bool | None = None,
+    selected_knowledge_hits: list[dict[str, Any]] | None = None,
+) -> ContentState:
+    state: ContentState = {
         **INITIAL_CONTENT_STATE,
         "task_id": str(uuid.uuid4()),
         "user_id": user_id,
@@ -348,3 +371,9 @@ def initial_guga_state(*, topic_direction: str, user_id: str = "", thread_id: st
         "topic_direction": topic_direction,
         "status": "started",
     }
+    # Task package 10: only set when explicitly provided so old callers stay compatible
+    if use_knowledge is not None:
+        state["use_knowledge"] = use_knowledge
+    if selected_knowledge_hits is not None:
+        state["selected_knowledge_hits"] = selected_knowledge_hits
+    return state

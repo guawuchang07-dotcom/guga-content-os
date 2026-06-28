@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.guga.account_loader import GugaAccountRules
+from app.guga.agent_config import build_agent_prompt_summary, normalize_visual_rules
 
 
 PLATFORM_ASPECT_RATIOS = {
@@ -55,6 +56,7 @@ PRIMARY_COVER_VISUAL_CONSTRAINT = "画面只表达一个最核心观点，不要
 ARTICLE_FIRST_COVER_PROMPT_POLICY = (
     "请根据原始素材理解核心观点，生成一张吸人眼球、制作精美的平台封面图。"
     "不要照搬旧模板，不要做流程图，不要做步骤说明图。"
+    "封面必须有一个总结型中文标题，不要直接截取原文里的过程句。"
 )
 
 
@@ -67,7 +69,7 @@ PLATFORM_USABILITY_RULES = {
     "wechat": [
         "封面比例为 2.35:1，适合公众号文章横版头图。",
         "必须有一个清晰醒目的中文标题，横版缩略图里也要能看清。",
-        "咕嘎人物可以出现，但不要挡住标题。",
+        "品牌人物可以出现，但不要挡住标题。",
         "不要生成图标横排、箭头流程链、流程说明页、环形流程图、密集仪表盘或看不清的小字。",
     ],
     "douyin": [
@@ -133,9 +135,71 @@ class VisualPlan:
 class GugaVisualPlanner:
     """Builds detailed Image 2 prompt plans from account visual rules."""
 
-    def __init__(self, rules: GugaAccountRules):
+    COVER_PROMPT_SOURCE_PLACEHOLDERS = ("{{原始素材}}", "{{文案}}", "{{文章内容}}", "{{source_material}}")
+
+    def __init__(self, rules: GugaAccountRules, *, agent_config: dict[str, Any] | None = None):
         self.rules = rules
         self.visual_style = rules.visual_style
+        self.agent_config = agent_config or {}
+        self.agent_prompt_summary = build_agent_prompt_summary(self.agent_config)
+
+    def _cover_prompt_has_source_placeholder(self, cover_prompt: str) -> bool:
+        return any(placeholder in cover_prompt for placeholder in self.COVER_PROMPT_SOURCE_PLACEHOLDERS)
+
+    def _render_cover_prompt_template(self, cover_prompt: str, article_context: str) -> str:
+        rendered = str(cover_prompt or "")
+        for placeholder in self.COVER_PROMPT_SOURCE_PLACEHOLDERS:
+            rendered = rendered.replace(placeholder, article_context)
+        return rendered.strip()
+
+    def _build_customer_visual_rules_section(self, article_context: str = "") -> str:
+        cover_prompt = str(self.agent_config.get("cover_prompt") or "").strip()
+        if cover_prompt:
+            rendered_cover_prompt = self._render_cover_prompt_template(cover_prompt, article_context)
+            return "\n".join(
+                [
+                    "客户封面总提示词：",
+                    rendered_cover_prompt,
+                    "",
+                    "执行原则：封面必须优先理解原始素材/文章内容，再结合客户封面总提示词；客户提示词是风格偏好和边界，不是固定模板。不要为了套模板强行加入不适合文章的元素。",
+                ]
+            )
+        visual_rules = normalize_visual_rules(self.agent_config.get("visual_rules"))
+        if not any(visual_rules.get(key) for key in ("style_tags", "elements", "cover_text_rules", "negative_rules", "prompt_extra")):
+            return ""
+        lines = ["客户封面与视觉规则："]
+        if visual_rules["style_tags"]:
+            lines.append(f"- 封面风格：{'、'.join(visual_rules['style_tags'])}")
+        if visual_rules["elements"]:
+            lines.append(f"- 画面元素：{'、'.join(visual_rules['elements'])}")
+        if visual_rules["cover_text_rules"]:
+            lines.append(f"- 封面文字规则：{'、'.join(visual_rules['cover_text_rules'])}")
+        if visual_rules["negative_rules"]:
+            lines.append(f"- 禁止出现：{'、'.join(visual_rules['negative_rules'])}")
+        if visual_rules["prompt_extra"]:
+            lines.append(f"- 补充视觉提示词：{visual_rules['prompt_extra']}")
+        lines.append("这些规则作为客户视觉偏好和边界生效；平台比例、安全边距、封面可读性等基础规则仍然必须遵守。")
+        return "\n".join(lines)
+
+    def _build_customer_agent_lines(self, article_context: str = "") -> list[str]:
+        cover_prompt = str(self.agent_config.get("cover_prompt") or "").strip()
+        if cover_prompt:
+            return [
+                "客户 Agent 设置参考：",
+                f"Agent: {self.agent_config.get('name') or '内容运营 Agent'}",
+                f"Industry / Business: {self.agent_config.get('industry') or '未设置'}",
+                self._build_customer_visual_rules_section(article_context),
+                "",
+            ]
+        if self.agent_prompt_summary:
+            return [
+                "\u5ba2\u6237 Agent \u8bbe\u7f6e\u53c2\u8003\uff1a",
+                self.agent_prompt_summary,
+                "\u89c6\u89c9\u751f\u6210\u4e5f\u5fc5\u987b\u9075\u5b88\u8fd9\u4e9b\u8fb9\u754c\uff1a\u5c01\u9762\u6587\u5b57\u548c\u753b\u9762\u90fd\u4e0d\u8981\u6697\u793a\u7981\u7528\u8868\u8fbe\uff1b\u98ce\u683c\u3001\u884c\u4e1a\u548c\u5185\u5bb9\u89c4\u5219\u8981\u4e0e\u5ba2\u6237\u8bbe\u7f6e\u4e00\u81f4\u3002",
+                self._build_customer_visual_rules_section(article_context),
+                "",
+            ]
+        return []
 
     def build_cover_plan(
         self,
@@ -159,8 +223,10 @@ class GugaVisualPlanner:
         reference_image = str(persona.get("primary_image") or "")
         requires_reference = bool(include_persona and persona.get("required_for_character_generation"))
         aspect_ratio = PLATFORM_ASPECT_RATIOS.get(platform, "3:4")
+        article_context = str(article_text or "").strip()
+        cover_title = self._cover_title_from_article(article_context, fallback=title)
         text_pack = self._build_text_pack(
-            title=title,
+            title=cover_title,
             platform=platform,
             content_type=content_type,
             cover_style=cover_style,
@@ -169,7 +235,7 @@ class GugaVisualPlanner:
         )
 
         prompt = self._build_prompt(
-            title=title,
+            title=cover_title,
             article_text=article_text,
             text_pack=text_pack,
             platform=platform,
@@ -184,7 +250,7 @@ class GugaVisualPlanner:
             content_type=content_type,
             cover_style=cover_style,
             aspect_ratio=aspect_ratio,
-            title_text=title,
+            title_text=cover_title,
             text_pack=text_pack.to_dict(),
             prompt=prompt,
             reference_image=reference_image if include_persona else "",
@@ -217,25 +283,28 @@ class GugaVisualPlanner:
             article_context = f"只有一个主题标题可参考：{title}"
         suggested_title = self._cover_title_from_article(article_context, fallback=title)
         usability_rules = PLATFORM_USABILITY_RULES.get(platform, PLATFORM_USABILITY_RULES["xiaohongshu"])
+        cover_prompt = str(self.agent_config.get("cover_prompt") or "").strip()
+        customer_cover_prompt_has_source = self._cover_prompt_has_source_placeholder(cover_prompt)
 
         lines = [
             "用途：公众号/小红书/抖音图文封面",
             f"平台：{platform}",
             f"比例：{aspect_ratio}",
             f"画布说明：{spec['canvas']}",
-            "输入图片：参考图中的咕嘎人物，保持人物身份和主要特征一致。" if include_persona else "输入图片：无，直接生成非人物封面。",
+            "输入图片：如提供品牌人物参考图，保持人物身份和主要特征一致。" if include_persona else "输入图片：无，直接生成非人物封面。",
             "",
             "任务：",
             ARTICLE_FIRST_COVER_PROMPT_POLICY,
             f"建议标题：{suggested_title}",
-            "标题可以适当缩短，但画面里必须有一个清晰可读的中文标题。",
+            "标题生成规则：请先完整理解原始素材，再概括一个 6-12 个汉字的封面标题。",
+            "不要使用“首先我们”“下面是”“请你根据”这类过程句做标题。",
+            "如果你判断有更强的标题，可以使用更强的总结型标题，但必须清晰表达文章核心观点。",
             "",
-            "原始素材：",
-            article_context,
-            "",
+            *(["原始素材：", article_context, ""] if not customer_cover_prompt_has_source else []),
             "平台可用性要求：",
             *[f"- {rule}" for rule in usability_rules],
             "",
+            *self._build_customer_agent_lines(article_context),
             "封面要求：",
             "- 画面只表达一个核心观点，不要把原始素材里的流程、步骤全部画出来。",
             "- 不要生成大段小字，不要生成教程页式排版。",
@@ -243,7 +312,7 @@ class GugaVisualPlanner:
             "",
             "人物与品牌：",
             f"{base_prompt}",
-            "保持咕嘎人物识别度和品牌一致性。如果提供了参考图，请尽量保留同一人物身份。",
+            "保持品牌人物识别度和品牌一致性。如果提供了参考图，请尽量保留同一人物身份。",
             "",
             "风格：",
             "精致 2D 动漫编辑封面，线条干净，质感高级，适合直接用于社媒封面。",
@@ -315,21 +384,48 @@ class GugaVisualPlanner:
         return cleaned or "AI内容工作流"
 
     def _cover_title_from_article(self, article_text: str, *, fallback: str) -> str:
-        for line in str(article_text or "").splitlines():
+        source = str(article_text or "").strip() or str(fallback or "").strip()
+        for line in source.splitlines():
             cleaned = line.strip()
             if not cleaned:
                 continue
             if cleaned.startswith("#"):
                 cleaned = cleaned.lstrip("#").strip()
                 if cleaned:
-                    return self._compact_title_candidate(cleaned)[:18]
+                    compact = self._compact_title_candidate(cleaned)[:18]
+                    if compact:
+                        return compact
+
+        normalized_source = re.sub(r"\s+", "", source).lower()
+        if normalized_source:
+            keyword_title = self._keyword_cover_title(normalized_source)
+            if keyword_title:
+                return keyword_title
+
         return self._compact_title_candidate(fallback)[:18]
+
+    def _keyword_cover_title(self, normalized_source: str) -> str:
+        if "skill" in normalized_source and any(word in normalized_source for word in ["岗位", "高频任务", "组织资产", "经验"]):
+            if "组织资产" in normalized_source or "入库" in normalized_source or "迁移" in normalized_source:
+                return "岗位经验变成组织资产"
+            return "把经验封装成Skill"
+        if "自媒体" in normalized_source and any(word in normalized_source for word in ["工作流", "内容系统", "多平台", "发布前"]):
+            return "AI自媒体不是写稿"
+        if ("content" in normalized_source and "workflow" in normalized_source) or "contentsystems" in normalized_source:
+            return "内容系统不是写稿"
+        if "prompt" in normalized_source and any(word in normalized_source for word in ["流程", "工作流", "workflow"]):
+            return "别只靠Prompt"
+        if "封面" in normalized_source and any(word in normalized_source for word in ["提示词", "生图", "图片"]):
+            return "封面提示词升级"
+        if any(word in normalized_source for word in ["事实确认", "事实检查", "factgate", "claim"]):
+            return "发布前先过事实关"
+        return ""
 
     def _infer_main_title_lines(self, title: str, *, content_type: str) -> list[str]:
         lowered = title.lower()
         if "自媒体" in title and ("工作流" in title or "流程" in title):
             return ["AI自媒体", "不是写稿"]
-        if "工作流" in title or "流程" in title or content_type == "workflow":
+        if "工作流" in title or "流程" in title:
             return ["AI工作流", "可复用"]
         if "封面" in title or "生图" in title or "提示词" in title:
             return ["封面提示词", "重新升级"]
@@ -344,8 +440,14 @@ class GugaVisualPlanner:
     def _compact_title_candidate(self, title: str) -> str:
         parts = [part.strip() for part in re.split(r"[，,。！？!?：:；;、\n]", title) if part.strip()]
         for part in parts:
-            normalized = re.sub(r"^(我想写一篇关于|请把这个观点改写成|很多人以为)", "", part).strip()
+            normalized = re.sub(
+                r"^(我想写一篇关于|请把这个观点改写成|很多人以为|请你根据下面这个内容来写文章|首先我们|下面是)",
+                "",
+                part,
+            ).strip()
             normalized = normalized.replace(" ", "")
+            if normalized.startswith("确定要") or normalized.startswith("要确定"):
+                continue
             if 4 <= len(normalized) <= 16:
                 return normalized
         return title.replace(" ", "")[:16] or "AI内容工作流"

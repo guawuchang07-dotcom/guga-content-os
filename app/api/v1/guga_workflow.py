@@ -17,7 +17,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -30,7 +30,9 @@ from app.core.db import async_session_factory
 from app.core.security import decode_access_token
 from app.guga.artifacts import GugaArtifactStore
 from app.guga.account_loader import load_guga_account_rules
+from app.guga.agent_config import DEFAULT_AGENT_ID, agent_config_snapshot, get_agent_config
 from app.guga.agent_feedback_service import GugaAgentFeedbackService
+from app.guga.agent_optimization import agent_optimization_for
 from app.guga.demo_seed import DEMO_TASK_PREFIX, GugaDemoSeedService
 from app.guga.pre_publish_gate import summarize_pre_publish_gate
 from app.guga.provider_smoke_test import (
@@ -44,6 +46,8 @@ from app.guga.research_service import (
     normalize_research_bundle,
     update_claim_review,
 )
+from app.guga.knowledge_retrieval import knowledge_retrieval as _knowledge_retrieval_singleton
+from app.guga.knowledge_retrieval import knowledge_retrieval_for as _knowledge_retrieval_for
 from app.guga.topic_service import GugaTopicService
 from app.guga.quality_service import GugaQualityService
 from app.guga.visual_service import DEFAULT_VISUAL_PLATFORMS, GugaVisualService
@@ -69,6 +73,10 @@ TASK_LIBRARY_INDEX_FILENAME = "workflows.json"
 
 class StartGugaWorkflowRequest(BaseModel):
     topic_direction: str = Field(..., min_length=1, max_length=300, description="咕嘎内容方向")
+    use_knowledge: Optional[bool] = Field(default=None, description="是否使用私有知识库资料；None=旧逻辑自动检索")
+    selected_knowledge_hits: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="用户勾选的知识库资料；传入（含空列表）则只使用这些，跳过自动检索"
+    )
 
 
 class StartGugaWorkflowResponse(BaseModel):
@@ -83,6 +91,11 @@ class StartGugaWorkflowResponse(BaseModel):
 class StartRealGugaArticleRequest(BaseModel):
     topic_direction: str = Field(..., min_length=1, max_length=3000)
     confirm_cost: bool = False
+    use_knowledge: Optional[bool] = Field(default=None, description="是否使用私有知识库资料")
+    selected_knowledge_hits: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="用户勾选的知识库资料"
+    )
+    workspace_id: Optional[str] = Field(default=None, description="工作空间 ID，不传则使用默认知识库")
 
 
 class StartRealGugaArticleResponse(BaseModel):
@@ -108,6 +121,10 @@ class StartRealGugaContentPackageRequest(BaseModel):
         default_factory=lambda: ["xiaohongshu", "wechat", "douyin", "x-twitter"]
     )
     generate_cover: bool = True
+    use_knowledge: Optional[bool] = Field(default=None, description="是否使用私有知识库资料")
+    selected_knowledge_hits: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="用户勾选的知识库资料"
+    )
 
 
 class StartRealGugaContentPackageResponse(BaseModel):
@@ -139,6 +156,10 @@ class StartRealGugaContentPackageResponse(BaseModel):
 class GugaAgentBriefRequest(BaseModel):
     topic_direction: str = Field(..., min_length=1, max_length=5000)
     confirm_cost: bool = False
+    use_knowledge: Optional[bool] = Field(default=None, description="是否使用私有知识库资料")
+    selected_knowledge_hits: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="用户勾选的知识库资料"
+    )
 
 
 class GugaAgentBriefResponse(BaseModel):
@@ -224,6 +245,13 @@ class GugaWorkflowListItem(BaseModel):
     is_deleted: bool = False
     project_status: str = "active"
     source_thread_id: str = ""
+    research_bundle_ref: str = ""
+    article_ref: str = ""
+    platform_draft_refs: dict[str, str] = Field(default_factory=dict)
+    visual_plan_ref: str = ""
+    generated_assets_ref: str = ""
+    publish_package_ref: str = ""
+    knowledge_hits: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class GugaWorkflowListResponse(BaseModel):
@@ -2060,6 +2088,13 @@ def _summarize_state(thread_id: str, state_snapshot) -> GugaWorkflowListItem | N
         is_deleted=bool(metadata.get("deleted")),
         project_status=_workflow_project_status(metadata, has_publish_package),
         source_thread_id=str(metadata.get("source_thread_id") or metadata.get("duplicated_from") or ""),
+        research_bundle_ref=str(values.get("research_bundle_ref") or ""),
+        article_ref=str(values.get("article_ref") or ""),
+        platform_draft_refs=platform_drafts,
+        visual_plan_ref=str(values.get("visual_plan_ref") or ""),
+        generated_assets_ref=str(values.get("generated_assets_ref") or ""),
+        publish_package_ref=str(values.get("publish_package_ref") or ""),
+        knowledge_hits=values.get("knowledge_hits") if isinstance(values.get("knowledge_hits"), list) else [],
     )
 
 
@@ -2196,6 +2231,52 @@ async def _seed_demo_state(current_user: Any) -> GugaWorkflowStateResponse:
     return await _state_response_for_thread(seeded.thread_id, current_user)
 
 
+
+def _build_visual_service_with_agent_settings(
+    rules: Any,
+    store: GugaArtifactStore,
+    workspace_id: str | None,
+) -> tuple[GugaVisualService, dict[str, Any]]:
+    """Create visual service with customer Agent settings, with fake compatibility."""
+
+    agent_config = get_agent_config(DEFAULT_AGENT_ID, workspace_id)
+    snapshot = agent_config_snapshot(agent_config)
+    try:
+        service = GugaVisualService(rules, artifact_store=store, agent_config=agent_config)
+    except TypeError as exc:
+        message = str(exc)
+        if "agent_config" not in message:
+            raise
+        service = GugaVisualService(rules, artifact_store=store)
+    return service, snapshot
+
+
+def _build_writer_service_with_agent_settings(
+    rules: Any,
+    store: GugaArtifactStore,
+    workspace_id: str | None,
+) -> GugaWriterService:
+    """Create writer with customer Agent settings and active admin overrides.
+
+    Some tests patch GugaWriterService with lightweight fakes that only accept
+    artifact_store. Fall back for those fakes without changing production
+    behavior.
+    """
+    agent_config = get_agent_config(DEFAULT_AGENT_ID, workspace_id)
+    optimization_overrides = agent_optimization_for(workspace_id).get_active_overrides_for()
+    try:
+        return GugaWriterService(
+            rules,
+            artifact_store=store,
+            agent_config=agent_config,
+            optimization_overrides=optimization_overrides,
+        )
+    except TypeError as exc:
+        message = str(exc)
+        if "agent_config" not in message and "optimization_overrides" not in message:
+            raise
+        return GugaWriterService(rules, artifact_store=store)
+
 def _select_highest_score_topic(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     if not candidates:
         return {}
@@ -2302,6 +2383,9 @@ async def _build_real_article_once(
     research_bundle = build_research_bundle(
         request.topic_direction,
         selected_topic=selected_topic,
+        knowledge_retrieval=_knowledge_retrieval_for(getattr(request, "workspace_id", None)) or _knowledge_retrieval_singleton,
+        use_knowledge=request.use_knowledge,
+        selected_knowledge_hits=request.selected_knowledge_hits,
     )
     research_artifact = store.write_json(
         task_id=task_id,
@@ -2313,7 +2397,8 @@ async def _build_real_article_once(
         },
     )
 
-    writer = GugaWriterService(rules, artifact_store=store)
+    workspace_id = getattr(request, "workspace_id", None)
+    writer = _build_writer_service_with_agent_settings(rules, store, workspace_id)
     writing_result = await writer.run_staged_writing(
         task_id=task_id,
         selected_topic=selected_topic,
@@ -2419,6 +2504,9 @@ async def _build_real_content_package_once(
     research_bundle = build_research_bundle(
         request.topic_direction,
         selected_topic=selected_topic,
+        knowledge_retrieval=_knowledge_retrieval_for(getattr(request, "workspace_id", None)) or _knowledge_retrieval_singleton,
+        use_knowledge=request.use_knowledge,
+        selected_knowledge_hits=request.selected_knowledge_hits,
     )
     research_artifact = store.write_json(
         task_id=task_id,
@@ -2431,7 +2519,8 @@ async def _build_real_content_package_once(
         },
     )
 
-    writer = GugaWriterService(rules, artifact_store=store)
+    workspace_id = getattr(request, "workspace_id", None)
+    writer = _build_writer_service_with_agent_settings(rules, store, workspace_id)
     writing_result = await writer.run_staged_writing(
         task_id=task_id,
         selected_topic=selected_topic,
@@ -2503,7 +2592,7 @@ async def _build_real_content_package_once(
         selected_topic=selected_topic,
     )
 
-    visual_service = GugaVisualService(rules, artifact_store=store)
+    visual_service, agent_snapshot = _build_visual_service_with_agent_settings(rules, store, workspace_id)
     visual_result = await visual_service.create_visuals(
         task_id=task_id,
         selected_topic=selected_topic,
@@ -2591,6 +2680,7 @@ async def _build_real_content_package_once(
             "no_platform_login_required": True,
             "real_platform_publish_called": False,
             "platform_metrics": platform_metrics,
+            "agent_config": agent_snapshot,
         },
         "status": "real_content_package_ready",
     }
@@ -2961,6 +3051,8 @@ async def start_guga_workflow(
             topic_direction=request.topic_direction,
             user_id=str(current_user.id),
             thread_id=thread_id,
+            use_knowledge=request.use_knowledge,
+            selected_knowledge_hits=request.selected_knowledge_hits,
         )
 
         result = await graph.ainvoke(initial_state, config)

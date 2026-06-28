@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 def test_backend_dockerfile_avoids_slow_system_package_install_layer():
-    dockerfile = Path("Dockerfile").read_text()
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
     instructions = "\n".join(
         line for line in dockerfile.splitlines()
         if line.strip() and not line.lstrip().startswith("#")

@@ -47,6 +47,46 @@ JUDGEMENT_RE = re.compile(
 CONCLUSION_RE = re.compile(r"结论|核心观点|真正|意味着|说明|我认为|我识别到|关键是|难点是")
 
 
+def _sanitize_knowledge_hit(hit: dict[str, Any]) -> dict[str, Any]:
+    """白名单清洗单条 knowledge hit，防止前端传入奇怪字段污染 bundle。"""
+    if not isinstance(hit, dict):
+        return {}
+    allowed = {
+        "document_id": str,
+        "document_title": str,
+        "chunk_id": str,
+        "chunk_text": str,
+        "score": float,
+        "matched_terms": list,
+        "reason": str,
+        "document_category": str,
+        "document_tags": list,
+    }
+    cleaned: dict[str, Any] = {}
+    for key, cast in allowed.items():
+        if key not in hit:
+            continue
+        val = hit[key]
+        if key in ("matched_terms", "document_tags"):
+            cleaned[key] = [str(t) for t in (val if isinstance(val, list) else [])]
+        elif key == "score":
+            try:
+                cleaned[key] = float(val)
+            except (TypeError, ValueError):
+                cleaned[key] = 0.0
+        else:
+            cleaned[key] = str(val) if val is not None else ""
+    # 补默认值
+    cleaned.setdefault("matched_terms", [])
+    cleaned.setdefault("document_tags", [])
+    cleaned.setdefault("score", 0.0)
+    cleaned.setdefault("document_category", "未分类")
+    cleaned.setdefault("reason", "")
+    cleaned.setdefault("selected_by_user", True)
+    cleaned.setdefault("source_type", "private_knowledge")
+    return cleaned
+
+
 def build_research_bundle(
     topic_input: str,
     *,
@@ -54,8 +94,23 @@ def build_research_bundle(
     timeout_seconds: float = 6.0,
     max_response_bytes: int = 120_000,
     fetcher: Fetcher | None = None,
+    knowledge_retrieval: Any | None = None,
+    use_knowledge: bool | None = None,
+    selected_knowledge_hits: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build a structured research bundle from user-provided material."""
+    """Build a structured research bundle from user-provided material.
+
+    When ``knowledge_retrieval`` is provided, the bundle also includes
+    ``knowledge_hits`` from the local private knowledge base (task package 2).
+
+    Task package 10 — user selection support:
+    - ``selected_knowledge_hits``: when provided (even if empty list), only
+      these user-confirmed hits are used; automatic retrieval is skipped.
+    - ``use_knowledge=False``: explicitly disables knowledge hits; the bundle
+      will contain ``knowledge_hits=[]``.
+    - When neither is provided, falls back to the original auto-retrieve logic
+      (backward compatible).
+    """
 
     text = topic_input or ""
     selected_topic = selected_topic or {}
@@ -136,6 +191,34 @@ def build_research_bundle(
     )
     source_fetched_count = sum(1 for claim in preliminary_claims if claim.get("evidence_status") == "source_fetched")
 
+    # ---- Task package 10: knowledge hits selection logic ----
+    knowledge_hits: list[dict[str, Any]] = []
+
+    # 优先级 1: 用户明确传入了 selected_knowledge_hits（含空列表）
+    if selected_knowledge_hits is not None:
+        knowledge_hits = [
+            _sanitize_knowledge_hit(hit)
+            for hit in selected_knowledge_hits
+            if isinstance(hit, dict) and hit.get("chunk_id")
+        ]
+    # 优先级 2: 用户明确 use_knowledge=False
+    elif use_knowledge is False:
+        knowledge_hits = []
+    # 优先级 3: 旧逻辑——自动检索
+    elif use_knowledge is None or use_knowledge is True:
+        if knowledge_retrieval is not None:
+            _knowledge_query = " ".join(
+                part for part in [
+                    _remove_urls(text),
+                    str(selected_topic.get("title", "") or ""),
+                ] if part
+            ).strip()
+            if _knowledge_query:
+                try:
+                    knowledge_hits = knowledge_retrieval.retrieve(_knowledge_query, limit=20)
+                except Exception:
+                    knowledge_hits = []
+
     bundle = {
         "schema_version": "guga_research_bundle.v1",
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -174,6 +257,7 @@ def build_research_bundle(
             "This bundle organizes sources and risk markers; it does not prove factual correctness.",
             "Fetched snippets are evidence to review, not a final verification result.",
         ],
+        "knowledge_hits": knowledge_hits,
     }
     return normalize_research_bundle(bundle)
 
